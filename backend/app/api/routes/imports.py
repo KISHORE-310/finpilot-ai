@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import get_current_user
+from app.core.config import settings
 from app.core.rate_limit import rate_limit_import
 from app.db.models.user import User
 from app.db.session import get_db
@@ -15,6 +16,26 @@ from app.services.import_service import ImportService
 
 router = APIRouter(prefix="/imports", tags=["Imports"])
 
+_UPLOAD_CHUNK_SIZE = 64 * 1024  # 64 KB
+
+
+async def _read_upload_bounded(file: UploadFile, max_bytes: int) -> bytes:
+    """Read an UploadFile in bounded chunks so oversized uploads fail fast before OOM."""
+    chunks = []
+    total = 0
+    while True:
+        chunk = await file.read(_UPLOAD_CHUNK_SIZE)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"File size exceeds maximum allowed limit of {max_bytes} bytes.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
 
 @router.post("/preview", response_model=ImportPreviewResponse, dependencies=[Depends(rate_limit_import)])
 async def preview_file(
@@ -25,7 +46,7 @@ async def preview_file(
 ):
     if not file.filename:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No file uploaded.")
-    content = await file.read()
+    content = await _read_upload_bounded(file, settings.MAX_UPLOAD_SIZE_BYTES)
     service = ImportService(db)
     return await service.preview_file(
         content=content,
@@ -46,7 +67,7 @@ async def execute_import(
 ):
     if not file.filename:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No file uploaded.")
-    content = await file.read()
+    content = await _read_upload_bounded(file, settings.MAX_UPLOAD_SIZE_BYTES)
     try:
         mapping_dict = json.loads(mapping)
         col_mapping = ColumnMapping(**mapping_dict)

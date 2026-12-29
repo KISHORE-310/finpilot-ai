@@ -269,7 +269,8 @@ export default function BudgetsPage() {
               >
                 <option value="monthly">Monthly</option>
                 <option value="weekly">Weekly</option>
-                <option value="yearly">Yearly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="annual">Annual</option>
               </select>
             </div>
           </div>

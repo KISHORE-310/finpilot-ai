@@ -231,6 +231,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandOpen((prev) => !prev);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        router.push("/dashboard/ai");
       } else if (e.key === "/" && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
         e.preventDefault();
         setCommandOpen(true);
@@ -239,9 +242,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [router]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await api.post("/auth/logout", {});
+    } catch {
+      // Proceed with local sign-out even if server logout fails
+    }
     localStorage.removeItem("token");
     localStorage.removeItem("finpilot_token");
     localStorage.removeItem("finpilot_user");

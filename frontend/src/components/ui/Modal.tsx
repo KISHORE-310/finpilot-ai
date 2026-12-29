@@ -41,7 +41,12 @@ export function Modal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 transition-opacity animate-in fade-in duration-150">
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 transition-opacity animate-in fade-in duration-150"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-title"
+    >
       <div
         className={cn(
           "relative w-full bg-[#131622] border border-slate-700/80 rounded-2xl p-6 sm:p-7 shadow-2xl transition-all animate-in zoom-in-95 duration-150 my-8",
@@ -52,7 +57,7 @@ export function Modal({
         {/* Header */}
         <div className="flex items-start justify-between gap-4 mb-5 pb-3 border-b border-slate-800/80">
           <div>
-            <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight">{title}</h3>
+            <h3 id="modal-title" className="text-lg sm:text-xl font-bold text-white tracking-tight">{title}</h3>
             {subtitle && <p className="text-xs text-slate-400 mt-1">{subtitle}</p>}
           </div>
           <button

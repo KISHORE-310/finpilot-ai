@@ -147,7 +147,6 @@ export default function ImportPage() {
           description="You need at least one depository, card, or investment account to target for statement reconciliation."
           actionText="+ Create Target Account"
           actionHref="/dashboard/accounts"
-          icon="account"
         />
       </div>
     );

@@ -136,7 +136,8 @@ class FinancialHealthService:
             ),
         ]
 
-        overall = sum(int(d.score * float(d.weight)) for d in dimensions)
+        overall_dec = sum((Decimal(str(d.score)) * d.weight for d in dimensions), Decimal("0"))
+        overall = int(overall_dec.quantize(Decimal("1")))
         overall = min(100, max(0, overall))
 
         if overall >= 85:

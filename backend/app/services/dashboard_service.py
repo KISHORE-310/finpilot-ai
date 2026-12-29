@@ -5,6 +5,7 @@ from sqlalchemy import select, func, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models.account import Account, AccountType
 from app.db.models.category import Category
+from app.db.models.investment import Investment
 from app.db.models.transaction import Transaction, TransactionType
 from app.db.models.goal import FinancialGoal, GoalStatus
 from app.schemas.account import NetWorthSummary
@@ -34,6 +35,12 @@ class DashboardService:
                 total_liabilities += bal
             else:
                 total_assets += bal
+
+        inv_stmt = select(func.coalesce(func.sum(Investment.current_value), 0)).where(
+            Investment.user_id == user_id
+        )
+        inv_total = Decimal(str((await self.session.execute(inv_stmt)).scalar() or 0))
+        total_assets += inv_total
 
         net_worth = total_assets - total_liabilities
         curr = accounts[0].currency if accounts and accounts[0].currency else "INR"

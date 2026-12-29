@@ -28,7 +28,9 @@ class InMemoryRateLimiter:
         if direct_ip in trusted_proxies:
             forwarded = request.headers.get("X-Forwarded-For")
             if forwarded:
-                client_ip = forwarded.split(",")[0].strip()
+                # Extract the rightmost non-trusted IP to prevent leftmost header spoofing
+                parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+                client_ip = next((ip for ip in reversed(parts) if ip not in trusted_proxies), parts[0] if parts else direct_ip)
             else:
                 client_ip = direct_ip
         else:
@@ -51,10 +53,14 @@ class InMemoryRateLimiter:
 
         with self._lock:
             # Evict timestamps outside sliding window
-            self._requests[key] = [t for t in self._requests[key] if t > window_start]
+            active = [t for t in self._requests.get(key, []) if t > window_start]
+            if not active:
+                self._requests.pop(key, None)
+            else:
+                self._requests[key] = active
 
-            if len(self._requests[key]) >= limit:
-                retry_after = int(self.window_seconds - (now - self._requests[key][0])) + 1
+            if len(active) >= limit:
+                retry_after = int(self.window_seconds - (now - active[0])) + 1
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Rate limit exceeded. Please try again later.",

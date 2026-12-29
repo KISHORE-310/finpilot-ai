@@ -200,7 +200,7 @@ async def list_conversation_messages(
     return [_to_message_item_response(m) for m in messages]
 
 
-@router.post("/conversations/{conversation_id}/messages", response_model=ChatResponse)
+@router.post("/conversations/{conversation_id}/messages", response_model=ChatResponse, dependencies=[Depends(rate_limit_ai)])
 async def send_message_to_conversation(
     conversation_id: str,
     request: ChatRequest,

@@ -86,6 +86,7 @@ class DeterministicMockFinancialLLM(BaseChatModel):
         if "You are the Analyst Agent of FinPilot AI" in content:
             m_tools = re.search(r"TOOL RESULTS:\s*([\s\S]+?)(?:\n\nINSTRUCTIONS|\Z)", content)
             tool_outputs_raw = m_tools.group(1).strip() if m_tools else "{}"
+            tool_outputs_raw = re.sub(r"</?UNTRUSTED_LEDGER_DATA>", "", tool_outputs_raw).strip()
             try:
                 data = json.loads(tool_outputs_raw)
             except (ValueError, TypeError):

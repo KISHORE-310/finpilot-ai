@@ -2,6 +2,7 @@ import csv
 import io
 import os
 import datetime
+import zipfile
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Set
 import openpyxl
@@ -20,10 +21,14 @@ from app.schemas.imports import (
     ImportSummaryResponse,
     ImportErrorDetail,
 )
+from app.services.ledger_helpers import apply_balance_change, lock_accounts_for_update
 
 
 class ImportService:
-    ALLOWED_EXTENSIONS = {".csv", ".xlsx", ".xls"}
+    ALLOWED_EXTENSIONS = {".csv", ".xlsx"}
+    MAX_XLSX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # 50 MB zip-bomb cap
+    MAX_IMPORT_ROWS = 50_000
+    MAX_IMPORT_COLS = 100
 
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -51,7 +56,7 @@ class ImportService:
         _, ext = os.path.splitext(sanitized_filename.lower())
         if ext not in self.ALLOWED_EXTENSIONS:
             raise FileValidationException(
-                f"Unsupported file format '{ext}'. Please upload a CSV (.csv) or Excel (.xlsx, .xls) file."
+                f"Unsupported file format '{ext}'. Please upload a CSV (.csv) or Excel (.xlsx) file."
             )
 
         rows = []
@@ -77,21 +82,39 @@ class ImportService:
                 if any(clean_row.values()):
                     rows.append(clean_row)
 
-        elif ext in (".xlsx", ".xls"):
+        elif ext == ".xlsx":
             try:
+                # Guard against XLSX zip-bombs by checking uncompressed archive size first
+                with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                    total_uncompressed = sum(info.file_size for info in zf.infolist())
+                    if total_uncompressed > self.MAX_XLSX_UNCOMPRESSED_BYTES:
+                        raise FileValidationException(
+                            "Excel archive uncompressed size exceeds safety limit."
+                        )
+
                 wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True, read_only=True)
-                ws = wb.active
-                if ws is None:
-                    raise FileValidationException("Excel workbook contains no active worksheet.")
-                iter_rows = list(ws.iter_rows(values_only=True))
-                if not iter_rows:
-                    return []
-                header = [str(col).strip() if col is not None else f"col_{i}" for i, col in enumerate(iter_rows[0])]
-                for r in iter_rows[1:]:
-                    if any(r):
-                        row_dict = {header[i]: (str(val).strip() if val is not None else "") for i, val in enumerate(r) if i < len(header)}
-                        if any(row_dict.values()):
-                            rows.append(row_dict)
+                try:
+                    ws = wb.active
+                    if ws is None:
+                        raise FileValidationException("Excel workbook contains no active worksheet.")
+                    row_iter = ws.iter_rows(values_only=True, max_col=self.MAX_IMPORT_COLS)
+                    header_row = next(row_iter, None)
+                    if header_row is None:
+                        return []
+                    header = [str(col).strip() if col is not None else f"col_{i}" for i, col in enumerate(header_row)]
+                    for idx, r in enumerate(row_iter, start=1):
+                        if idx > self.MAX_IMPORT_ROWS:
+                            raise FileValidationException(
+                                f"Excel file exceeds maximum supported row limit of {self.MAX_IMPORT_ROWS}."
+                            )
+                        if any(r):
+                            row_dict = {header[i]: (str(val).strip() if val is not None else "") for i, val in enumerate(r) if i < len(header)}
+                            if any(row_dict.values()):
+                                rows.append(row_dict)
+                finally:
+                    wb.close()
+            except FileValidationException:
+                raise
             except Exception as e:
                 raise FileValidationException(f"Failed to parse Excel workbook: {str(e)}")
 
@@ -153,9 +176,10 @@ class ImportService:
     ) -> ImportSummaryResponse:
         sanitized_filename = self._sanitize_filename(filename)
 
-        # Validate account existence and user ownership
-        account = await self.account_repo.get_by_id(account_id)
-        if not account or account.user_id != user_id:
+        # Validate account existence, user ownership, and lock row for update
+        locked = await lock_accounts_for_update(self.session, user_id, [account_id])
+        account = locked.get(account_id)
+        if not account:
             raise EntityNotFoundException("Account", account_id)
 
         rows = self._parse_tabular_file(content, sanitized_filename)
@@ -299,18 +323,14 @@ class ImportService:
                 self.session.add(tx)
                 imported += 1
 
-                if tx_type == TransactionType.INCOME:
-                    balance_delta += amount
-                elif tx_type == TransactionType.EXPENSE:
-                    balance_delta -= amount
+                if tx_type in (TransactionType.INCOME, TransactionType.EXPENSE):
+                    apply_balance_change(account, tx_type, amount)
 
             except Exception as e:
                 failed += 1
                 errors.append(ImportErrorDetail(row_number=idx, reason=str(e), data=row))
 
-        # Update account balance in batch safely
-        account.current_balance = Decimal(str(account.current_balance)) + balance_delta
-        await self.session.commit()
+        await self.session.flush()
 
         return ImportSummaryResponse(
             total_rows_processed=len(rows),

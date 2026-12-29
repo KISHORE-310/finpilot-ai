@@ -1,14 +1,17 @@
 from decimal import Decimal
 from typing import List
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import EntityNotFoundException, ForbiddenException
 from app.db.models.account import Account, AccountType
+from app.db.models.investment import Investment
 from app.repositories.account_repo import AccountRepository
 from app.schemas.account import AccountCreate, AccountResponse, AccountUpdate, NetWorthSummary
 
 
 class AccountService:
     def __init__(self, session: AsyncSession):
+        self.session = session
         self.account_repo = AccountRepository(session)
 
     async def get_accounts(self, user_id: str, active_only: bool = False) -> List[AccountResponse]:
@@ -26,6 +29,12 @@ class AccountService:
                 total_liabilities += bal
             else:
                 total_assets += bal
+
+        inv_stmt = select(func.coalesce(func.sum(Investment.current_value), 0)).where(
+            Investment.user_id == user_id
+        )
+        inv_total = Decimal(str((await self.session.execute(inv_stmt)).scalar() or 0))
+        total_assets += inv_total
 
         net_worth = total_assets - total_liabilities
         curr = accounts[0].currency if accounts and accounts[0].currency else "INR"

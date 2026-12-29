@@ -17,9 +17,14 @@ class CategoryRepository(BaseRepository[Category]):
         return list(result.scalars().all())
 
     async def get_by_name(self, name: str, user_id: str) -> Optional[Category]:
-        stmt = select(Category).where(
-            Category.name.ilike(name.strip()),
-            or_(Category.user_id == user_id, Category.is_system.is_(True))
+        stmt = (
+            select(Category)
+            .where(
+                Category.name.ilike(name.strip()),
+                or_(Category.user_id == user_id, Category.is_system.is_(True)),
+            )
+            .order_by(Category.user_id.desc())
+            .limit(1)
         )
         result = await self.session.execute(stmt)
-        return result.scalar_one_or_none()
+        return result.scalars().first()

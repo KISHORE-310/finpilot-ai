@@ -47,6 +47,10 @@ class Settings(BaseSettings):
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
 
     @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT.lower() in ("production", "prod")
+
+    @property
     def trusted_proxies_list(self) -> List[str]:
         if isinstance(self.TRUSTED_PROXIES, list):
             return self.TRUSTED_PROXIES

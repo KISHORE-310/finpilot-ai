@@ -89,6 +89,10 @@ class FIRECalculatorResponse(BaseModel):
     estimated_fire_age: Optional[int]
     trajectory_sample: List[YearlyGrowthRow]
     summary_insight: str
+    disclaimer: str = (
+        "Illustrative mathematical projection based on user-supplied return and inflation assumptions. "
+        "Does not constitute investment advice or guaranteed returns."
+    )
 
 
 # --- Loan Prepayment Schemas ---
@@ -114,3 +118,7 @@ class LoanPrepaymentResponse(BaseModel):
     tenure_reduction_months: int
     tenure_reduction_years: Decimal
     summary_insight: str
+    disclaimer: str = (
+        "Illustrative amortization estimate assuming constant interest rate and timely payments. "
+        "Actual bank schedules and prepayment terms may vary."
+    )

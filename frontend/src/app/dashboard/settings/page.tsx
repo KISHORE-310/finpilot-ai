@@ -35,8 +35,13 @@ export default function SettingsPage() {
     setTimeout(() => setCopiedId(false), 2000);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (confirm("Are you sure you want to sign out of FinPilot AI?")) {
+      try {
+        await api.post("/auth/logout", {});
+      } catch {
+        // Proceed with local sign-out even if server logout fails
+      }
       localStorage.removeItem("token");
       localStorage.removeItem("finpilot_token");
       localStorage.removeItem("finpilot_user");

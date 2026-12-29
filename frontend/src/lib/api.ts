@@ -74,18 +74,20 @@ export class ApiClient {
     const path = cleanEndpoint === '/health' ? '/health' : `/api/v1${cleanEndpoint}`;
     const url = `${BASE_ORIGIN}${path}`;
 
-    const headers = {
-      ...this.getHeaders(),
-      ...(options.headers || {}),
-    };
+    const mergedHeaders = new Headers(this.getHeaders());
+    if (options.headers) {
+      new Headers(options.headers).forEach((value, key) => {
+        mergedHeaders.set(key, value);
+      });
+    }
 
     if (options.body instanceof FormData) {
-      delete (headers as Record<string, string>)['Content-Type'];
+      mergedHeaders.delete('Content-Type');
     }
 
     const response = await fetch(url, {
       ...options,
-      headers,
+      headers: mergedHeaders,
     });
 
     if (response.status === 401) {
@@ -95,6 +97,7 @@ export class ApiClient {
         localStorage.removeItem('finpilot_user');
         window.location.href = '/login';
       }
+      throw new Error('Session expired. Please sign in again.');
     }
 
     if (!response.ok) {

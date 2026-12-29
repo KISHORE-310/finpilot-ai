@@ -43,18 +43,39 @@ class MockEmbeddingProvider(EmbeddingProvider):
         return [self._embed_single(t) for t in texts]
 
     def _embed_single(self, text: str) -> List[float]:
-        # Seed a deterministic vector from the text's SHA-256 hash
-        digest = hashlib.sha256(text.encode("utf-8")).digest()
-        # Expand digest bytes to EMBEDDING_DIM floats using cyclic repeat
-        raw: List[float] = []
-        for i in range(EMBEDDING_DIM):
-            byte_val = digest[i % len(digest)]
-            raw.append(float(byte_val) - 128.0)  # center around 0
-        # L2-normalize so cosine similarity = dot product
-        magnitude = math.sqrt(sum(v * v for v in raw))
+        """
+        Deterministic feature-hashing embedding over normalized word & character n-grams.
+        Preserves lexical and semantic overlap offline without external API calls.
+        """
+        vec = [0.0] * EMBEDDING_DIM
+        clean = " ".join(text.lower().split())
+        if not clean:
+            return vec
+
+        tokens = [t.strip(".,!?;:\"'()[]{}") for t in clean.split()]
+        tokens = [t for t in tokens if t]
+
+        features: List[str] = []
+        features.extend(tokens)
+        # Word bigrams
+        for i in range(len(tokens) - 1):
+            features.append(f"{tokens[i]}_{tokens[i + 1]}")
+        # Character 3-grams for morphological similarity
+        for tok in tokens:
+            if len(tok) >= 3:
+                for i in range(len(tok) - 2):
+                    features.append(tok[i : i + 3])
+
+        for feat in features:
+            h = hashlib.sha256(feat.encode("utf-8")).digest()
+            idx = int.from_bytes(h[:4], "little") % EMBEDDING_DIM
+            sign = 1.0 if (h[4] & 1) == 0 else -1.0
+            vec[idx] += sign
+
+        magnitude = math.sqrt(sum(v * v for v in vec))
         if magnitude == 0.0:
-            return [0.0] * EMBEDDING_DIM
-        return [v / magnitude for v in raw]
+            return vec
+        return [v / magnitude for v in vec]
 
 
 class OpenAIEmbeddingProvider(EmbeddingProvider):

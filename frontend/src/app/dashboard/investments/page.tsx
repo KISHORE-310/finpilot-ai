@@ -292,10 +292,11 @@ export default function InvestmentsPage() {
               >
                 <option value="stock">Equity / Stock</option>
                 <option value="mutual_fund">Mutual Fund</option>
+                <option value="etf">ETF / Index Fund</option>
                 <option value="crypto">Cryptocurrency</option>
                 <option value="real_estate">Real Estate</option>
-                <option value="commodity">Precious Metals / Gold</option>
                 <option value="bond">Bonds / Fixed Income</option>
+                <option value="cash">Cash / Liquid</option>
                 <option value="other">Other Asset</option>
               </select>
             </div>

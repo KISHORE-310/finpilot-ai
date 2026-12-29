@@ -7,6 +7,7 @@ from app.db.models.budget import Budget
 from app.db.models.transaction import Transaction, TransactionType
 from app.repositories.budget_repo import BudgetRepository
 from app.schemas.budget import BudgetCreate, BudgetResponse, BudgetUpdate
+from app.services.ledger_helpers import validate_category_ownership
 
 
 class BudgetService:
@@ -40,6 +41,7 @@ class BudgetService:
         return [await self._populate_budget_metrics(b, user_id) for b in budgets]
 
     async def create_budget(self, user_id: str, budget_in: BudgetCreate) -> BudgetResponse:
+        await validate_category_ownership(self.session, budget_in.category_id, user_id)
         b_dict = budget_in.model_dump()
         b_dict["user_id"] = user_id
         budget = await self.budget_repo.create(b_dict)
@@ -52,6 +54,8 @@ class BudgetService:
         if not budget:
             raise EntityNotFoundException("Budget", id)
         update_data = budget_in.model_dump(exclude_unset=True)
+        if "category_id" in update_data:
+            await validate_category_ownership(self.session, update_data["category_id"], user_id)
         updated = await self.budget_repo.update(budget, update_data)
         reloaded = await self.budget_repo.get_by_id_and_user(updated.id, user_id)
         return await self._populate_budget_metrics(reloaded or updated, user_id)

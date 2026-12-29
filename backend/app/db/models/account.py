@@ -31,8 +31,8 @@ class Account(Base, TimestampMixin):
     user = relationship("User", back_populates="accounts")
     transactions = relationship("Transaction", foreign_keys="[Transaction.account_id]", back_populates="account", cascade="all, delete-orphan")
     investments = relationship("Investment", back_populates="account", cascade="all, delete-orphan")
-    income_records = relationship("Income", back_populates="account", cascade="all, delete-orphan")
-    expenses = relationship("Expense", back_populates="account", cascade="all, delete-orphan")
+    income_records = relationship("Income", back_populates="account", passive_deletes=True)
+    expenses = relationship("Expense", back_populates="account", passive_deletes=True)
 
     __table_args__ = (
         Index("ix_accounts_user_active", "user_id", "is_active"),

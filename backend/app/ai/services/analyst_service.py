@@ -15,6 +15,7 @@ from app.ai.config import ai_settings
 from app.ai.graph.graph import build_financial_graph
 from app.ai.graph.state import GraphState
 from app.ai.memory.conversation_memory import ConversationMemoryManager
+from app.ai.models.provider import get_ai_provider_status
 from app.ai.safety.guardrails import SafetyGuardrails
 from app.ai.schemas.chat import (
     AIInsight,
@@ -34,6 +35,8 @@ class FinancialAnalystService:
         self.memory_manager = ConversationMemoryManager(session)
 
     async def execute_chat(self, user_id: str, request: ChatRequest) -> ChatResponse:
+        provider_status = get_ai_provider_status()
+
         # ── 1. Safety Guardrails (always runs before graph) ──────────────────
         is_safe, refusal = SafetyGuardrails.inspect_query(request.message)
         conv = await self.memory_manager.get_or_create_conversation(
@@ -51,6 +54,8 @@ class FinancialAnalystService:
                 response=refusal or "Query refused by safety guardrails.",
                 tools_used=[],
                 guardrail_intervened=True,
+                is_mock=provider_status["is_mock"],
+                provider=provider_status["provider"],
             )
 
         # ── 2. Persist user message ───────────────────────────────────────────
@@ -136,18 +141,21 @@ class FinancialAnalystService:
                 message_id=asst_record.id,
                 response=fallback_msg,
                 tools_used=[],
+                is_mock=provider_status["is_mock"],
+                provider=provider_status["provider"],
             )
 
         # ── 9. Extract results from final state ───────────────────────────────
         final_answer = final_state.get("final_response") or final_state.get("analyst_draft") or "Analysis completed."
         tools_used = final_state.get("tools_used", [])
+        tool_outputs = final_state.get("tool_outputs", {})
         key_metrics = final_state.get("key_metrics", [])
         citations = final_state.get("citations", [])
         insights = final_state.get("insights", [])
 
-        # Append data source metric if financial tools were used
+        # Append data source metric only if a ledger tool actually succeeded without error
         if any(
-            t in tools_used
+            t in tools_used and not (isinstance(tool_outputs.get(t), dict) and "error" in tool_outputs.get(t, {}))
             for t in ("get_financial_overview", "get_cash_flow", "get_net_worth")
         ):
             existing_labels = {m.label for m in key_metrics}
@@ -173,4 +181,7 @@ class FinancialAnalystService:
             insights=insights[:3],
             citations=citations[:3],
             tools_used=list(set(tools_used)),
+            guardrail_intervened=bool(final_state.get("guardrail_intervened", False)),
+            is_mock=provider_status["is_mock"],
+            provider=provider_status["provider"],
         )

@@ -70,8 +70,12 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 def get_password_hash(password: str) -> str:
+    pw_bytes = password.encode("utf-8")
+    if len(pw_bytes) > 72:
+        from app.core.errors import ValidationException
+        raise ValidationException("Password must not exceed 72 bytes.")
     salt = bcrypt.gensalt()
-    hashed = bcrypt.hashpw(password.encode("utf-8"), salt)
+    hashed = bcrypt.hashpw(pw_bytes, salt)
     return hashed.decode("utf-8")
 
 
@@ -114,25 +118,19 @@ def decode_access_token(token: str) -> Optional[dict]:
             token,
             settings.SECRET_KEY,
             algorithms=[settings.ALGORITHM],
+            issuer=settings.JWT_ISSUER,
+            audience=settings.JWT_AUDIENCE,
             options={
                 "verify_signature": True,
                 "verify_exp": True,
                 "verify_iat": True,
                 "verify_nbf": True,
-                "verify_aud": False,
-                "verify_iss": False,
+                "verify_aud": True,
+                "verify_iss": True,
+                "require": ["sub", "exp", "iss", "aud", "type"],
             }
         )
-        # Check sub exists
-        if not payload.get("sub"):
-            return None
-        # Verify issuer and audience if present in token
-        if "iss" in payload and payload["iss"] != settings.JWT_ISSUER:
-            return None
-        if "aud" in payload and payload["aud"] != settings.JWT_AUDIENCE:
-            return None
-        # Verify token type if present
-        if payload.get("type") and payload.get("type") != "access":
+        if not payload.get("sub") or payload.get("type") != "access":
             return None
         # Verify JTI revocation
         jti = payload.get("jti")

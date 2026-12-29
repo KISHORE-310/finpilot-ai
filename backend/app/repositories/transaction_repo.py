@@ -63,7 +63,12 @@ class TransactionRepository(BaseRepository[Transaction]):
         count_stmt = select(func.count(Transaction.id)).where(and_(*filters))
         total = (await self.session.execute(count_stmt)).scalar() or 0
 
-        sort_col = getattr(Transaction, sort_by, Transaction.transaction_date)
+        allowed_sort_cols = {
+            "transaction_date": Transaction.transaction_date,
+            "amount": Transaction.amount,
+            "created_at": Transaction.created_at,
+        }
+        sort_col = allowed_sort_cols.get(sort_by, Transaction.transaction_date)
         order_clause = desc(sort_col) if sort_order.lower() == "desc" else asc(sort_col)
 
         stmt = select(Transaction).options(

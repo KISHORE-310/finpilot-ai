@@ -60,8 +60,8 @@ export default function TransactionsPage() {
       setTotal(txRes?.total || 0);
       setAccounts(accs || []);
       setCategories(cats || []);
-      if ((!accountId || !accs.some((a) => a.id === accountId)) && accs && accs.length > 0) {
-        setAccountId(accs[0].id);
+      if (accs && accs.length > 0) {
+        setAccountId((prev) => (prev && accs.some((a) => a.id === prev) ? prev : accs[0].id));
       }
     } catch (err: any) {
       console.error("Failed to load transactions", err);
@@ -69,7 +69,7 @@ export default function TransactionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedType, selectedAccountId, search, accountId]);
+  }, [selectedType, selectedAccountId, search]);
 
   useEffect(() => {
     loadData();

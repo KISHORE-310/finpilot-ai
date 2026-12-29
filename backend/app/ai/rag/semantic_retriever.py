@@ -31,17 +31,13 @@ class SemanticRetriever:
         self._store = get_vector_store()
         self._ensure_populated()
 
-    def _ensure_populated(self) -> None:
-        if SemanticRetriever._initialized:
-            return
+    def _build_vector_docs(self) -> List[VectorDocument]:
         docs = load_knowledge_documents()
         if not docs:
-            SemanticRetriever._initialized = True
-            return
+            return []
         vector_docs: List[VectorDocument] = []
         for doc in docs:
             self._docs_index[doc.id] = doc
-            # Split long docs into chunks (max 1000 chars)
             chunks = _chunk_text(doc.content, chunk_size=1000, overlap=100)
             for i, chunk in enumerate(chunks):
                 vector_docs.append(VectorDocument(
@@ -57,9 +53,80 @@ class SemanticRetriever:
                         "chunk_index": i,
                     },
                 ))
-        self._store.add_documents(vector_docs)
+        return vector_docs
+
+    def _ensure_populated(self) -> None:
+        if SemanticRetriever._initialized:
+            return
+        vector_docs = self._build_vector_docs()
+        if not vector_docs:
+            SemanticRetriever._initialized = True
+            return
+        if hasattr(self._store, "_fallback"):
+            # Sync path populates in-memory fallback until async initialization runs
+            self._store._fallback.add_documents(vector_docs)
+        else:
+            self._store.add_documents(vector_docs)
         SemanticRetriever._initialized = True
-        logger.info(f"Semantic retriever initialized with {len(vector_docs)} chunks from {len(docs)} docs.")
+        logger.info(f"Semantic retriever initialized with {len(vector_docs)} chunks from {len(self._docs_index)} docs.")
+
+    async def ensure_populated_async(self) -> None:
+        """Async initialization that persists chunks into PgVectorStore when available."""
+        vector_docs = self._build_vector_docs()
+        if not vector_docs:
+            SemanticRetriever._initialized = True
+            return
+        if hasattr(self._store, "similarity_search_async"):
+            await self._store.add_documents(vector_docs)
+        else:
+            self._store.add_documents(vector_docs)
+        SemanticRetriever._initialized = True
+
+    async def aretrieve(self, query: str, top_k: int | None = None) -> List[Tuple[KnowledgeDocument, float]]:
+        k = top_k or ai_settings.RAG_TOP_K
+        if hasattr(self._store, "similarity_search_async"):
+            count = await self._store.count_async()
+            if count == 0:
+                await self.ensure_populated_async()
+            results = await self._store.similarity_search_async(query, top_k=k * 2)
+        else:
+            if self._store.count() == 0:
+                return self._keyword_fallback(query, k)
+            results = self._store.similarity_search(query, top_k=k * 2)
+
+        seen: dict[str, float] = {}
+        for vdoc in results:
+            doc_id = vdoc.metadata.get("doc_id", vdoc.id)
+            if doc_id not in seen or vdoc.score > seen[doc_id]:
+                seen[doc_id] = vdoc.score
+
+        sorted_ids = sorted(seen.items(), key=lambda x: x[1], reverse=True)[:k]
+        output: List[Tuple[KnowledgeDocument, float]] = []
+        for doc_id, score in sorted_ids:
+            if doc_id in self._docs_index:
+                output.append((self._docs_index[doc_id], score))
+        return output
+
+    async def aquery_rag(self, query: str, top_k: int | None = None) -> Tuple[str, List[Citation]]:
+        """Async RAG query supporting both PgVectorStore and InMemoryVectorStore."""
+        matches = await self.aretrieve(query, top_k)
+        if not matches:
+            return ("No specific educational knowledge documents matched this query.", [])
+
+        context_blocks = []
+        citations: List[Citation] = []
+        for doc, _score in matches:
+            context_blocks.append(
+                f"### {doc.title} ({doc.topic})\nSource: {doc.source}\n{doc.content}"
+            )
+            citations.append(Citation(
+                topic=doc.topic,
+                title=doc.title,
+                source=doc.source,
+                source_url=doc.source_url,
+                snippet=doc.snippet,
+            ))
+        return ("\n\n".join(context_blocks), citations)
 
     def retrieve(self, query: str, top_k: int | None = None) -> List[Tuple[KnowledgeDocument, float]]:
         k = top_k or ai_settings.RAG_TOP_K

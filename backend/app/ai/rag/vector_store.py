@@ -74,6 +74,13 @@ class InMemoryVectorStore:
         self._vecs.clear()
 
 
+def _normalize_asyncpg_dsn(dsn: str) -> str:
+    """Convert SQLAlchemy asyncpg DSN (postgresql+asyncpg://) to raw asyncpg DSN (postgresql://)."""
+    if dsn.startswith("postgresql+asyncpg://"):
+        return "postgresql://" + dsn[len("postgresql+asyncpg://"):]
+    return dsn
+
+
 class PgVectorStore:
     """
     PostgreSQL + pgvector store using raw asyncpg for vector operations.
@@ -83,7 +90,7 @@ class PgVectorStore:
     def __init__(self, embedder: EmbeddingProvider, connection_str: Optional[str] = None) -> None:
         self._embedder = embedder
         self._fallback = InMemoryVectorStore(embedder)
-        self._connection_str = connection_str
+        self._connection_str = _normalize_asyncpg_dsn(connection_str) if connection_str else None
         self._available = False  # Set True after successful init
         self.storage_type: str = "in_memory"
 
@@ -91,12 +98,18 @@ class PgVectorStore:
     def is_persistent(self) -> bool:
         return self._available
 
-    async def initialize(self, connection_str: str) -> None:
+    async def initialize(self, connection_str: Optional[str] = None) -> bool:
         """Create table and ivfflat index if pgvector extension is available."""
-        self._connection_str = connection_str
+        raw_dsn = connection_str or self._connection_str
+        if not raw_dsn:
+            self._available = False
+            self.storage_type = "in_memory"
+            return False
+        dsn = _normalize_asyncpg_dsn(raw_dsn)
+        self._connection_str = dsn
         try:
             import asyncpg
-            conn = await asyncpg.connect(connection_str)
+            conn = await asyncpg.connect(dsn)
             try:
                 await conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")
                 await conn.execute(f"""
@@ -110,15 +123,17 @@ class PgVectorStore:
                 self._available = True
                 self.storage_type = "persistent_pgvector"
                 logger.info("pgvector persistent store initialized successfully.")
+                return True
             finally:
                 await conn.close()
         except Exception as exc:
             logger.warning(f"pgvector unavailable, using in-memory fallback: {exc}")
             self._available = False
             self.storage_type = "in_memory"
+            return False
 
     async def add_documents(self, docs: List[VectorDocument], connection_str: Optional[str] = None) -> None:
-        c_str = connection_str or self._connection_str
+        c_str = _normalize_asyncpg_dsn(connection_str) if connection_str else self._connection_str
         if not self._available or not c_str:
             self._fallback.add_documents(docs)
             return
@@ -151,7 +166,7 @@ class PgVectorStore:
     async def similarity_search_async(
         self, query: str, top_k: int = 5, connection_str: Optional[str] = None
     ) -> List[VectorDocument]:
-        c_str = connection_str or self._connection_str
+        c_str = _normalize_asyncpg_dsn(connection_str) if connection_str else self._connection_str
         if not self._available or not c_str:
             return self._fallback.similarity_search(query, top_k)
         try:
@@ -185,6 +200,20 @@ class PgVectorStore:
 
     def count(self) -> int:
         return self._fallback.count()
+
+    async def count_async(self) -> int:
+        if not self._available or not self._connection_str:
+            return self._fallback.count()
+        try:
+            import asyncpg
+            conn = await asyncpg.connect(self._connection_str)
+            try:
+                val = await conn.fetchval(f"SELECT COUNT(*) FROM {VECTOR_TABLE};")
+                return int(val or 0)
+            finally:
+                await conn.close()
+        except Exception:
+            return self._fallback.count()
 
     def clear(self) -> None:
         self._fallback.clear()

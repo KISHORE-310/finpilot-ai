@@ -1,6 +1,6 @@
 import datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from app.db.models.transaction import TransactionType
 
@@ -65,6 +65,10 @@ class TransactionFilterParams(BaseModel):
     start_date: Optional[datetime.date] = None
     end_date: Optional[datetime.date] = None
     search: Optional[str] = None
+    min_amount: Optional[Decimal] = None
+    max_amount: Optional[Decimal] = None
+    sort_by: Literal["transaction_date", "amount", "created_at"] = "transaction_date"
+    sort_order: Literal["asc", "desc"] = "desc"
     page: int = Field(1, ge=1)
     page_size: int = Field(50, ge=1, le=100)
 

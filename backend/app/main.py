@@ -33,10 +33,21 @@ from app.api.routes import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan: validate secrets on startup, clean up on shutdown."""
+    """Application lifespan: validate secrets on startup, init pgvector if configured."""
     # Fail fast in production if secrets are missing or use dev defaults
     settings.validate_production_secrets()
     logger.info(f"Starting {settings.PROJECT_NAME} v{settings.VERSION} [{settings.ENVIRONMENT}]")
+    if "postgresql" in settings.DATABASE_URL.lower():
+        try:
+            from app.ai.rag.vector_store import PgVectorStore, get_vector_store
+            from app.ai.rag.semantic_retriever import SemanticRetriever
+            store = get_vector_store()
+            if isinstance(store, PgVectorStore):
+                ok = await store.initialize(settings.DATABASE_URL)
+                if ok:
+                    await SemanticRetriever().ensure_populated_async()
+        except Exception as exc:
+            logger.warning(f"Startup pgvector initialization skipped: {exc}")
     yield
     logger.info("Application shutdown complete.")
 
@@ -46,9 +57,9 @@ app = FastAPI(
     description="Production-grade personal financial intelligence platform and agentic AI analyst combining deterministic double-entry accounting with LangGraph multi-agent orchestration and semantic RAG.",
     version=settings.VERSION,
     lifespan=lifespan,
-    openapi_url=f"{settings.API_V1_STR}/openapi.json" if settings.ENVIRONMENT != "production" else None,
-    docs_url=f"{settings.API_V1_STR}/docs" if settings.ENVIRONMENT != "production" else None,
-    redoc_url=f"{settings.API_V1_STR}/redoc" if settings.ENVIRONMENT != "production" else None,
+    openapi_url=f"{settings.API_V1_STR}/openapi.json" if not settings.is_production else None,
+    docs_url=f"{settings.API_V1_STR}/docs" if not settings.is_production else None,
+    redoc_url=f"{settings.API_V1_STR}/redoc" if not settings.is_production else None,
 )
 
 # 1. Security Headers Middleware
@@ -59,7 +70,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        if settings.ENVIRONMENT == "production":
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if settings.is_production:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
 
@@ -70,8 +83,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
 
 # 3. Request Logging & Tracking Middleware
@@ -100,7 +113,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     logger.error(f"Unhandled internal exception (request_id={req_id}): {exc}", exc_info=True)
     
     # In production, do not leak raw stack trace details to client
-    detail = "An internal server error occurred. Please contact support." if settings.ENVIRONMENT == "production" else str(exc)
+    detail = "An internal server error occurred. Please contact support." if settings.is_production else str(exc)
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={

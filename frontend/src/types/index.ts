@@ -105,6 +105,7 @@ export type IncomeSource =
   | "freelance"
   | "investments"
   | "rental"
+  | "gift"
   | "other";
 
 export interface Income {
@@ -567,11 +568,9 @@ export interface ImportPreviewRecord {
 export interface ImportPreviewResponse {
   filename: string;
   total_rows: number;
-  valid_rows: number;
-  duplicate_rows: number;
-  error_rows: number;
-  column_mapping: Record<string, string>;
-  preview: ImportPreviewRecord[];
+  detected_columns: string[];
+  suggested_mapping: Record<string, string | null>;
+  preview_rows: Record<string, string>[];
 }
 
 export interface ImportExecuteResponse {

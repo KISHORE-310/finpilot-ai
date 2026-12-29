@@ -9,6 +9,11 @@ from app.db.models.transaction import Transaction, TransactionType
 from app.repositories.income_repo import IncomeRepository
 from app.repositories.account_repo import AccountRepository
 from app.schemas.income import IncomeCreate, IncomeResponse, IncomeUpdate
+from app.services.ledger_helpers import (
+    apply_balance_change,
+    lock_accounts_for_update,
+    validate_category_ownership,
+)
 
 
 def _income_hash(income_id: str) -> str:
@@ -33,10 +38,12 @@ class IncomeService:
         return IncomeResponse.model_validate(record)
 
     async def create_income(self, user_id: str, income_in: IncomeCreate) -> IncomeResponse:
+        await validate_category_ownership(self.session, income_in.category_id, user_id)
         account = None
         if income_in.account_id:
-            account = await self.account_repo.get_by_id(income_in.account_id)
-            if not account or account.user_id != user_id:
+            locked = await lock_accounts_for_update(self.session, user_id, [income_in.account_id])
+            account = locked.get(income_in.account_id)
+            if not account:
                 raise EntityNotFoundException("Account", income_in.account_id)
 
         income_dict = income_in.model_dump()
@@ -46,8 +53,7 @@ class IncomeService:
         if account:
             # Atomic balance update on target account
             amt = Decimal(str(record.amount))
-            account.current_balance = Decimal(str(account.current_balance)) + amt
-            await self.account_repo.update(account, {"current_balance": account.current_balance})
+            apply_balance_change(account, TransactionType.INCOME, amt, is_transfer_dest=False)
 
             # Create canonical double-entry ledger Transaction record
             src_val = record.source.value if hasattr(record.source, "value") else str(record.source)
@@ -81,11 +87,13 @@ class IncomeService:
         old_account_id = record.account_id
 
         update_data = income_in.model_dump(exclude_unset=True)
+        if "category_id" in update_data:
+            await validate_category_ownership(self.session, update_data["category_id"], user_id)
 
         new_account_id = update_data.get("account_id", old_account_id)
+        locked = await lock_accounts_for_update(self.session, user_id, [old_account_id, new_account_id])
         if "account_id" in update_data and new_account_id:
-            new_acc_obj = await self.account_repo.get_by_id(new_account_id)
-            if not new_acc_obj or new_acc_obj.user_id != user_id:
+            if new_account_id not in locked:
                 raise EntityNotFoundException("Account", new_account_id)
 
         updated = await self.income_repo.update(record, update_data)
@@ -94,15 +102,13 @@ class IncomeService:
         # Re-sync account balances when amount or account changed
         if "amount" in update_data or "account_id" in update_data:
             if old_account_id:
-                old_acc = await self.account_repo.get_by_id(old_account_id)
+                old_acc = locked.get(old_account_id)
                 if old_acc:
-                    old_acc.current_balance = Decimal(str(old_acc.current_balance)) - old_amount
-                    await self.account_repo.update(old_acc, {"current_balance": old_acc.current_balance})
+                    apply_balance_change(old_acc, TransactionType.INCOME, old_amount, reverse=True)
             if new_account_id:
-                new_acc = await self.account_repo.get_by_id(new_account_id)
+                new_acc = locked.get(new_account_id)
                 if new_acc:
-                    new_acc.current_balance = Decimal(str(new_acc.current_balance)) + new_amount
-                    await self.account_repo.update(new_acc, {"current_balance": new_acc.current_balance})
+                    apply_balance_change(new_acc, TransactionType.INCOME, new_amount)
 
         # Re-sync linked canonical Transaction
         tx_hash = _income_hash(income_id)
@@ -157,10 +163,10 @@ class IncomeService:
             await self.session.delete(linked_tx)
 
         if record.account_id:
-            account = await self.account_repo.get_by_id(record.account_id)
+            locked = await lock_accounts_for_update(self.session, user_id, [record.account_id])
+            account = locked.get(record.account_id)
             if account:
-                account.current_balance = Decimal(str(account.current_balance)) - Decimal(str(record.amount))
-                await self.account_repo.update(account, {"current_balance": account.current_balance})
+                apply_balance_change(account, TransactionType.INCOME, Decimal(str(record.amount)), reverse=True)
 
         res = await self.income_repo.delete(record)
         await self.session.flush()

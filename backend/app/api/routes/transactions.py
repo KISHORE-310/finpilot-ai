@@ -44,6 +44,10 @@ async def get_transactions(
         category_id=category_id,
         transaction_type=transaction_type,
         search=search,
+        min_amount=min_amount,
+        max_amount=max_amount,
+        sort_by=sort_by if sort_by in ("transaction_date", "amount", "created_at") else "transaction_date",
+        sort_order=sort_order.lower() if sort_order.lower() in ("asc", "desc") else "desc",
         page=page,
         page_size=page_size,
     )

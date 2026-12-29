@@ -120,7 +120,7 @@ class CalculatorService:
 
             new_rebate_87a = Decimal("0.00")
             if new_taxable_income <= Decimal("700000.00"):
-                new_rebate_87a = min(new_slab_tax, Decimal("20000.00"))
+                new_rebate_87a = min(new_slab_tax, Decimal("25000.00"))
 
         new_tax_after_rebate = max(Decimal("0.00"), new_slab_tax - new_rebate_87a)
         new_cess = _round2(new_tax_after_rebate * Decimal("0.04"))

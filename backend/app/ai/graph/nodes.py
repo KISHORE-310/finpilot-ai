@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from app.ai.config import ai_settings
 from app.ai.graph.state import GraphState
 from app.ai.models.provider import get_chat_model
+from app.ai.prompts.analyst_prompt import MASTER_SYSTEM_PROMPT
 from app.ai.prompts.graph_prompts import (
     ANALYST_PROMPT,
     CRITIC_PROMPT,
@@ -22,6 +23,7 @@ from app.ai.prompts.graph_prompts import (
     PLANNER_PROMPT,
 )
 from app.ai.rag.semantic_retriever import SemanticRetriever
+from app.ai.safety.guardrails import SafetyGuardrails
 from app.ai.schemas.chat import Citation
 from app.ai.tools.metrics import extract_key_metrics as extract_key_metrics_from_tools
 
@@ -187,7 +189,7 @@ async def context_router_node(state: GraphState) -> GraphState:
     if include_rag and intent in ("educational", "hybrid"):
         try:
             retriever = SemanticRetriever()
-            rag_context, rag_citations = retriever.query_rag(query, top_k=ai_settings.RAG_TOP_K)
+            rag_context, rag_citations = await retriever.aquery_rag(query, top_k=ai_settings.RAG_TOP_K)
         except Exception as exc:
             logger.warning(f"RAG retrieval failed: {exc}")
             rag_context = ""
@@ -237,11 +239,15 @@ async def analyst_node(state: GraphState, tools: List[Any]) -> GraphState:
             tool_outputs[t_name] = json.loads(out) if isinstance(out, str) else out
             tools_used.append(t_name)
         except Exception as exc:
-            tool_outputs[t_name] = {"error": str(exc)}
-            tools_used.append(t_name)
+            logger.warning(f"Tool {t_name} failed: {exc}")
+            tool_outputs[t_name] = {"error": "Tool execution failed. Do not fabricate missing figures."}
 
-    # Format tool outputs for prompt
-    tool_outputs_text = json.dumps(tool_outputs, indent=2, default=str) if tool_outputs else "No tool data retrieved."
+    # Wrap tool outputs in untrusted-data delimiters to defend against indirect prompt injection
+    if tool_outputs:
+        raw_json = json.dumps(tool_outputs, indent=2, default=str)
+        tool_outputs_text = f"<UNTRUSTED_LEDGER_DATA>\n{raw_json}\n</UNTRUSTED_LEDGER_DATA>"
+    else:
+        tool_outputs_text = "No tool data retrieved."
 
     # Build analyst prompt
     prompt_text = _render_prompt(
@@ -255,7 +261,10 @@ async def analyst_node(state: GraphState, tools: List[Any]) -> GraphState:
         prompt_text += f"\n\nCRITIC FEEDBACK TO ADDRESS: {critic_feedback}"
 
     model = get_chat_model()
-    response = await model.ainvoke([HumanMessage(content=prompt_text)])
+    response = await model.ainvoke([
+        SystemMessage(content=MASTER_SYSTEM_PROMPT),
+        HumanMessage(content=prompt_text),
+    ])
     draft = response.content if hasattr(response, "content") else str(response)
 
     # Extract key metrics from tool outputs
@@ -291,6 +300,15 @@ async def critic_node(state: GraphState) -> GraphState:
             iteration=iteration + 1,
         )
 
+    # Deterministic output safety check before LLM critic
+    is_out_safe, safe_msg = SafetyGuardrails.inspect_output(draft)
+    if not is_out_safe:
+        return GraphState(
+            critic_verdict="REVISE",
+            critic_feedback="Draft violated safety or non-advisory boundaries; remove restricted claims.",
+            iteration=iteration + 1,
+        )
+
     tool_outputs_text = json.dumps(tool_outputs, indent=2, default=str)
 
     prompt_text = _render_prompt(
@@ -301,11 +319,15 @@ async def critic_node(state: GraphState) -> GraphState:
     )
 
     model = get_chat_model()
-    response = await model.ainvoke([HumanMessage(content=prompt_text)])
+    response = await model.ainvoke([
+        SystemMessage(content=MASTER_SYSTEM_PROMPT),
+        HumanMessage(content=prompt_text),
+    ])
     critic_text = response.content if hasattr(response, "content") else str(response)
 
-    verdict = "PASS"
-    feedback = ""
+    # Fail closed to REVISE if VERDICT line is missing or malformed
+    verdict = "REVISE"
+    feedback = "Critic response did not include a valid VERDICT line."
 
     for line in critic_text.splitlines():
         line = line.strip()
@@ -313,6 +335,8 @@ async def critic_node(state: GraphState) -> GraphState:
             v = line[8:].strip().upper()
             if v in ("PASS", "REVISE"):
                 verdict = v
+                if v == "PASS":
+                    feedback = ""
         elif line.startswith("FEEDBACK:"):
             feedback = line[9:].strip()
 
@@ -346,8 +370,14 @@ async def final_response_node(state: GraphState) -> GraphState:
     )
 
     model = get_chat_model()
-    response = await model.ainvoke([HumanMessage(content=prompt_text)])
+    response = await model.ainvoke([
+        SystemMessage(content=MASTER_SYSTEM_PROMPT),
+        HumanMessage(content=prompt_text),
+    ])
     final_text = response.content if hasattr(response, "content") else str(response)
+
+    is_out_safe, sanitized_text = SafetyGuardrails.inspect_output(final_text)
+    final_text = sanitized_text if not is_out_safe else final_text
 
     # Merge citations (RAG + tool-extracted)
     all_citations = list(rag_citations) + list(existing_citations)
