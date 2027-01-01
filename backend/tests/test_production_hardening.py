@@ -109,3 +109,112 @@ def test_fy_2025_26_new_regime_budget_2025_rebate():
     assert res.new_regime.taxable_income == Decimal("1175000.00")
     assert res.new_regime.rebate_87a == res.new_regime.slab_tax
     assert res.new_regime.total_tax_liability == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_httponly_cookie_auth_and_logout_revocation(client: AsyncClient):
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "cookie_user@finpilot.ai", "password": "Password123!", "name": "Cookie User"},
+    )
+    login_res = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "cookie_user@finpilot.ai", "password": "Password123!"},
+    )
+    assert login_res.status_code == 200
+    set_cookie_hdr = login_res.headers.get("set-cookie", "")
+    assert "finpilot_access_token=" in set_cookie_hdr
+    assert "httponly" in set_cookie_hdr.lower()
+
+    cookie_val = login_res.cookies.get("finpilot_access_token")
+    assert cookie_val
+
+    # Authenticate using HttpOnly cookie only (no Authorization header)
+    me_res = await client.get("/api/v1/auth/me", cookies={"finpilot_access_token": cookie_val})
+    assert me_res.status_code == 200
+    assert me_res.json()["email"] == "cookie_user@finpilot.ai"
+
+    # Logout via cookie clears cookie and revokes token
+    lo_res = await client.post("/api/v1/auth/logout", cookies={"finpilot_access_token": cookie_val})
+    assert lo_res.status_code == 200
+
+    # Replaying revoked cookie must return 401
+    replay_res = await client.get("/api/v1/auth/me", cookies={"finpilot_access_token": cookie_val})
+    assert replay_res.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_redis_rate_limiter_sliding_window_and_fallback(monkeypatch):
+    from fastapi import HTTPException
+    from starlette.requests import Request
+    from app.core.config import settings
+    from app.core.rate_limit import SlidingWindowRateLimiter
+
+    class _FakePipe:
+        def __init__(self, store: dict):
+            self.store = store
+            self.key = ""
+            self.cutoff = 0.0
+            self.member = ""
+
+        def zremrangebyscore(self, key, _min, max_score):
+            self.key = key
+            self.cutoff = float(max_score)
+
+        def zcard(self, key):
+            self.key = key
+
+        def zadd(self, key, mapping):
+            self.key = key
+            self.member = next(iter(mapping.keys()))
+            self.score = float(next(iter(mapping.values())))
+
+        def expire(self, key, _ttl):
+            pass
+
+        async def execute(self):
+            items = [(m, s) for m, s in self.store.get(self.key, []) if s > self.cutoff]
+            count_before = len(items)
+            items.append((self.member, self.score))
+            self.store[self.key] = items
+            return [0, count_before, 1, True]
+
+    class _FakeRedis:
+        def __init__(self):
+            self.store = {}
+
+        def pipeline(self, transaction=True):
+            return _FakePipe(self.store)
+
+        async def zrem(self, key, member):
+            self.store[key] = [(m, s) for m, s in self.store.get(key, []) if m != member]
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    limiter = SlidingWindowRateLimiter("test_redis", lambda: 2, window_seconds=60)
+    fake_redis = _FakeRedis()
+    monkeypatch.setattr(limiter, "_get_redis_client", lambda: fake_redis)
+
+    req = Request({"type": "http", "client": ("10.0.0.5", 1234), "headers": []})
+    await limiter.check_rate_limit_async(req)
+    await limiter.check_rate_limit_async(req)
+    with pytest.raises(HTTPException) as exc:
+        await limiter.check_rate_limit_async(req)
+    assert exc.value.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_live_openai_smoke(client: AsyncClient, auth_headers: dict):
+    import os
+    api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        pytest.skip("LLM_API_KEY / OPENAI_API_KEY not configured on host")
+
+    res = await client.post(
+        "/api/v1/ai/chat",
+        json={"message": "What is my current net worth?"},
+        headers=auth_headers,
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["is_mock"] is False
+    assert data["provider"] == "openai"

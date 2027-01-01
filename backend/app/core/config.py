@@ -17,8 +17,10 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 1 day
     JWT_ISSUER: str = "finpilot-ai"
     JWT_AUDIENCE: str = "finpilot-api"
+    AUTH_COOKIE_NAME: str = "finpilot_access_token"
 
     # Rate Limiting & Abuse Protection
+    REDIS_URL: Optional[str] = None
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_AUTH_PER_MINUTE: int = 20
     RATE_LIMIT_AI_PER_MINUTE: int = 30

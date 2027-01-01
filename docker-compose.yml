@@ -19,6 +19,18 @@ services:
     networks:
       - finpilot-network
 
+  redis:
+    image: redis:7-alpine
+    container_name: finpilot-redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - finpilot-network
+
   api:
     build:
       context: ./backend
@@ -29,7 +41,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
+      REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-finpilot}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-finpilot_db}
       SYNC_DATABASE_URL: postgresql://${POSTGRES_USER:-finpilot}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-finpilot_db}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env}

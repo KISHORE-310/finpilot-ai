@@ -214,22 +214,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   };
 
   useEffect(() => {
-    const token = localStorage.getItem("token") || localStorage.getItem("finpilot_token");
-    if (!token) {
-      router.push("/login");
-    } else {
-      api.alerts.summary().then(setAlertSummary).catch(() => {});
-      try {
-        const storedUser = localStorage.getItem("finpilot_user");
-        if (storedUser) {
-          const parsed = JSON.parse(storedUser);
-          const name = parsed.name || parsed.email?.split("@")[0] || "FinPilot Member";
-          setUserName(name);
-          setUserEmail(parsed.email || "");
-          setUserInitial(name.charAt(0).toUpperCase());
+    const applyUserProfile = (parsed: { name?: string; email?: string }) => {
+      const name = parsed.name || parsed.email?.split("@")[0] || "FinPilot Member";
+      setUserName(name);
+      setUserEmail(parsed.email || "");
+      setUserInitial(name.charAt(0).toUpperCase());
+    };
+
+    try {
+      const storedUser = localStorage.getItem("finpilot_user");
+      if (storedUser) {
+        applyUserProfile(JSON.parse(storedUser));
+      }
+    } catch {}
+
+    // Verify HttpOnly cookie session via /auth/me (redirects to /login on 401)
+    api
+      .get<{ name?: string; email?: string }>("/auth/me")
+      .then((me) => {
+        if (me) {
+          localStorage.setItem("finpilot_user", JSON.stringify(me));
+          applyUserProfile(me);
         }
-      } catch {}
-    }
+      })
+      .catch(() => {});
+
+    api.alerts.summary().then(setAlertSummary).catch(() => {});
   }, [router, pathname]);
 
   // Global Keyboard listener for Command Palette (Cmd/Ctrl + K or /)

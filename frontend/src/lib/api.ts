@@ -48,16 +48,9 @@ const BASE_ORIGIN = RAW_BASE_URL.replace(/\/api(\/v1)?$/, '');
 
 export class ApiClient {
   private getHeaders(): HeadersInit {
-    const headers: Record<string, string> = {
+    return {
       'Content-Type': 'application/json',
     };
-    if (typeof window !== 'undefined') {
-      const token = localStorage.getItem('finpilot_token') || localStorage.getItem('token');
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-    }
-    return headers;
   }
 
   async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -87,6 +80,7 @@ export class ApiClient {
 
     const response = await fetch(url, {
       ...options,
+      credentials: 'include',
       headers: mergedHeaders,
     });
 

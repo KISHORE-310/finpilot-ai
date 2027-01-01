@@ -1,7 +1,8 @@
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.config import settings
 from app.core.errors import UnauthorizedException
 from app.core.security import decode_access_token
 from app.db.models.revoked_token import RevokedToken
@@ -12,13 +13,24 @@ from app.repositories.user_repo import UserRepository
 security_scheme = HTTPBearer(auto_error=False)
 
 
+def extract_request_token(
+    request: Request,
+    cred: HTTPAuthorizationCredentials | None = None,
+) -> str | None:
+    """Extract JWT from Authorization Bearer header first, then HttpOnly auth cookie."""
+    if cred and cred.credentials:
+        return cred.credentials
+    return request.cookies.get(settings.AUTH_COOKIE_NAME)
+
+
 async def get_current_user(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     cred: HTTPAuthorizationCredentials = Depends(security_scheme),
 ) -> User:
-    if not cred or not cred.credentials:
+    token = extract_request_token(request, cred)
+    if not token:
         raise UnauthorizedException("Authentication token required.")
-    token = cred.credentials
     payload = decode_access_token(token)
     if not payload or "sub" not in payload:
         raise UnauthorizedException("Invalid or expired token.")

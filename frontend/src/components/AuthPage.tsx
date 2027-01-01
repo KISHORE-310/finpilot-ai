@@ -2,10 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ApiClient } from "@/lib/api";
+import { api } from "@/lib/api";
 import { Badge } from "@/components/ui/Badge";
-
-const api = new ApiClient();
 
 export function AuthPage({ initialMode = "login" }: { initialMode?: "login" | "register" }) {
   const router = useRouter();
@@ -23,16 +21,20 @@ export function AuthPage({ initialMode = "login" }: { initialMode?: "login" | "r
 
     try {
       const body = isRegister ? { email, password, name } : { email, password };
-      const data = await api.post<{ access_token: string }>(
+      const data = await api.post<{ user?: unknown }>(
         isRegister ? "/auth/register" : "/auth/login",
         body
       );
-      localStorage.setItem("token", data.access_token);
-      localStorage.setItem("finpilot_token", data.access_token);
-      try {
-        const me = await api.get<any>("/auth/me");
-        if (me) localStorage.setItem("finpilot_user", JSON.stringify(me));
-      } catch {}
+      localStorage.removeItem("token");
+      localStorage.removeItem("finpilot_token");
+      if (data?.user) {
+        localStorage.setItem("finpilot_user", JSON.stringify(data.user));
+      } else {
+        try {
+          const me = await api.get<unknown>("/auth/me");
+          if (me) localStorage.setItem("finpilot_user", JSON.stringify(me));
+        } catch {}
+      }
       router.push("/dashboard");
     } catch (err: unknown) {
       const e = err as { message?: string };
