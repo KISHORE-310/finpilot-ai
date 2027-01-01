@@ -3,6 +3,7 @@ import hashlib
 import uuid
 from datetime import date
 from decimal import Decimal
+from typing import Optional, Union
 from sqlalchemy import Boolean, CheckConstraint, Column, Date, Enum, ForeignKey, Index, Numeric, String, Text
 from sqlalchemy.orm import relationship
 from app.db.base import Base, TimestampMixin
@@ -45,8 +46,21 @@ class Transaction(Base, TimestampMixin):
     )
 
     @staticmethod
-    def generate_hash(account_id: str, tx_date: date, amount: Decimal, desc: str) -> str:
+    def generate_hash(
+        account_id: str,
+        tx_date: date,
+        amount: Decimal,
+        desc: str,
+        tx_type: Optional[Union[str, TransactionType]] = None,
+        occurrence_idx: Optional[int] = None,
+    ) -> str:
         d_str = tx_date.isoformat() if hasattr(tx_date, "isoformat") else str(tx_date)
         a_str = f"{Decimal(str(amount)):.2f}"
-        raw = f"{account_id}:{d_str}:{a_str}:{desc.strip().lower()}"
+        parts = [account_id, d_str, a_str, desc.strip().lower()]
+        if tx_type is not None:
+            t_val = tx_type.value if hasattr(tx_type, "value") else str(tx_type)
+            parts.append(t_val.lower())
+        if occurrence_idx is not None and occurrence_idx > 0:
+            parts.append(f"#{occurrence_idx}")
+        raw = ":".join(parts)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()

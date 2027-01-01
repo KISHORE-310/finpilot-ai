@@ -16,7 +16,7 @@ A budget is a forward-looking cash flow plan that aligns monthly income with rec
 - **20% Savings & Debt Acceleration**: Principal debt reduction above minimums, emergency fund contributions, retirement accounts, and investment accounts.
 
 ### Zero-Based Budgeting
-In a zero-based budget, every dollar of net income is deliberately allocated to an expense, savings target, or debt category before the month begins ($	ext{Income} - 	ext{Outflows} = 0$).
+In a zero-based budget, every rupee of net income is deliberately allocated to an expense, savings target, or debt category before the month begins (`Income - Outflows = 0`).
 
 ### Managing Budget Overruns
 When spending in a category exceeds planned limits:

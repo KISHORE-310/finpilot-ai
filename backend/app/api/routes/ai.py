@@ -7,6 +7,7 @@ from app.api.dependencies import get_current_user
 from app.db.models.user import User
 from app.db.models.conversation import Conversation, Message
 from app.db.session import get_db
+from app.core.config import settings
 from app.core.rate_limit import rate_limit_ai
 from app.ai.config import ai_settings
 from app.ai.services.analyst_service import FinancialAnalystService
@@ -76,7 +77,7 @@ async def get_ai_health():
         tools_count=len(get_financial_tools(session=None, user_id="")),
         knowledge_docs_count=len(docs),
         rag_documents_count=len(docs),
-        rate_limit_per_minute=ai_settings.RATE_LIMIT_REQUESTS_PER_MINUTE,
+        rate_limit_per_minute=settings.RATE_LIMIT_AI_PER_MINUTE,
         mode=status_info["mode"],
         is_mock=status_info["is_mock"],
         status_label=status_info["status_label"],

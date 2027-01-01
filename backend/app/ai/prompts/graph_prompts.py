@@ -91,7 +91,7 @@ Produce a final, polished response that:
 1. Addresses the critic's feedback (if any)
 2. Is well-structured with headers where appropriate
 3. Uses ₹ for all amounts and Indian formatting (lakhs, crores)
-4. Ends with a brief actionable suggestion if relevant
+4. Ends with a brief observational or educational takeaway (never regulated investment, tax, or product advice)
 5. Is suitable for display in a financial dashboard
 
 Final response:"""

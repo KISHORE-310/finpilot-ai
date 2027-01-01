@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/api";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, getLocalDateString } from "@/lib/utils";
 import type { Transaction, Account, Category, TransactionType, PaginatedTransactions } from "@/types";
 import {
   SectionHeader,
@@ -25,10 +25,12 @@ export default function TransactionsPage() {
   const [showModal, setShowModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Filters
+  // Filters & Pagination
   const [selectedType, setSelectedType] = useState<string>("");
   const [selectedAccountId, setSelectedAccountId] = useState<string>("");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const pageSize = 20;
 
   // Form State
   const [accountId, setAccountId] = useState("");
@@ -36,7 +38,7 @@ export default function TransactionsPage() {
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
   const [txType, setTxType] = useState<TransactionType>("expense");
-  const [txDate, setTxDate] = useState(new Date().toISOString().split("T")[0]);
+  const [txDate, setTxDate] = useState(() => getLocalDateString());
   const [description, setDescription] = useState("");
   const [merchantName, setMerchantName] = useState("");
 
@@ -45,6 +47,8 @@ export default function TransactionsPage() {
       setLoading(true);
       setError(null);
       const queryParams = new URLSearchParams();
+      queryParams.set("page", String(page));
+      queryParams.set("page_size", String(pageSize));
       if (selectedType) queryParams.set("transaction_type", selectedType);
       if (selectedAccountId) queryParams.set("account_id", selectedAccountId);
       if (search) queryParams.set("search", search);
@@ -69,7 +73,7 @@ export default function TransactionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedType, selectedAccountId, search]);
+  }, [selectedType, selectedAccountId, search, page, pageSize]);
 
   useEffect(() => {
     loadData();
@@ -284,18 +288,22 @@ export default function TransactionsPage() {
                       </td>
 
                       <td className="px-6 py-4">
-                        <Badge
-                          variant={
-                            isIncome
-                              ? "success"
-                              : isTransfer
-                              ? "default"
-                              : "danger"
-                          }
-                          size="sm"
-                        >
-                          {isTransfer ? "Transfer" : tx.transaction_type}
-                        </Badge>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Badge
+                            variant={
+                              isIncome
+                                ? "success"
+                                : isTransfer
+                                ? "default"
+                                : "danger"
+                            }
+                            size="sm"
+                          >
+                            {isTransfer
+                              ? "Transfer"
+                              : categories.find((c) => c.id === tx.category_id)?.name || tx.transaction_type}
+                          </Badge>
+                        </div>
                       </td>
 
                       <td className="px-6 py-4 text-xs">
@@ -340,6 +348,34 @@ export default function TransactionsPage() {
                 })}
               </tbody>
             </table>
+
+            {/* Pagination Bar */}
+            {total > pageSize && (
+              <div className="flex items-center justify-between px-6 py-3.5 border-t border-slate-800/80 bg-[#0a0c14]/60 text-xs text-slate-400">
+                <span>
+                  Page <strong className="text-white">{page}</strong> of{" "}
+                  <strong className="text-white">{Math.max(1, Math.ceil(total / pageSize))}</strong> ({total} total)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="px-3 py-1.5 rounded-lg border border-slate-800 bg-[#131622] text-slate-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={page >= Math.ceil(total / pageSize)}
+                    onClick={() => setPage((p) => p + 1)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-800 bg-[#131622] text-slate-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

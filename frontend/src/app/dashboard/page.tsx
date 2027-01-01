@@ -60,14 +60,25 @@ export default function DashboardPage() {
       parseFloat(data.cash_flow.total_expenses) !== 0 ||
       data.cash_flow.points.length > 0);
 
-  // Transform cash flow points to trajectory data
-  const trajectoryData: TrajectoryPoint[] =
+  // Transform cash flow points to trajectory data and apply trajectoryPeriod selector
+  const allTrajectoryPoints: TrajectoryPoint[] =
     data?.cash_flow?.points?.map((pt) => ({
       label: pt.date.slice(-5) || pt.date,
       value: parseFloat(pt.net) || 0,
       secondaryValue: parseFloat(pt.income) || 0,
       date: pt.date,
     })) || [];
+
+  const trajectorySliceCount: Record<string, number> = {
+    "1M": 30,
+    "3M": 90,
+    "6M": 180,
+    "1Y": 365,
+  };
+  const trajectoryData: TrajectoryPoint[] =
+    trajectoryPeriod === "ALL"
+      ? allTrajectoryPoints
+      : allTrajectoryPoints.slice(-(trajectorySliceCount[trajectoryPeriod] || 180));
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12 animate-in fade-in duration-300">

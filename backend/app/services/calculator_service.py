@@ -97,8 +97,8 @@ class CalculatorService:
             if new_taxable_income <= Decimal("700000.00"):
                 new_rebate_87a = min(new_slab_tax, Decimal("25000.00"))
 
-        else:
-            # FY 2024-25 & FY 2025-26: Standard Deduction ₹75,000, revised 5-slab structure
+        elif fy == "2024-25":
+            # FY 2024-25: Standard Deduction ₹75,000, 5-slab structure, 87A rebate up to ₹25,000 (taxable <= ₹7L)
             new_std_deduction = Decimal("75000.00")
             new_taxable_income = max(Decimal("0.00"), gross - new_std_deduction)
 
@@ -121,6 +121,34 @@ class CalculatorService:
             new_rebate_87a = Decimal("0.00")
             if new_taxable_income <= Decimal("700000.00"):
                 new_rebate_87a = min(new_slab_tax, Decimal("25000.00"))
+
+        else:
+            # FY 2025-26 (Union Budget 2025): ₹75,000 Std Deduction, 4L-interval slabs, 87A rebate up to ₹60,000 (taxable <= ₹12L)
+            new_std_deduction = Decimal("75000.00")
+            new_taxable_income = max(Decimal("0.00"), gross - new_std_deduction)
+
+            new_slab_tax = Decimal("0.00")
+            if new_taxable_income > Decimal("2400000.00"):
+                new_slab_tax += (new_taxable_income - Decimal("2400000.00")) * Decimal("0.30")
+                new_slab_tax += Decimal("300000.00")
+            elif new_taxable_income > Decimal("2000000.00"):
+                new_slab_tax += (new_taxable_income - Decimal("2000000.00")) * Decimal("0.25")
+                new_slab_tax += Decimal("200000.00")
+            elif new_taxable_income > Decimal("1600000.00"):
+                new_slab_tax += (new_taxable_income - Decimal("1600000.00")) * Decimal("0.20")
+                new_slab_tax += Decimal("120000.00")
+            elif new_taxable_income > Decimal("1200000.00"):
+                new_slab_tax += (new_taxable_income - Decimal("1200000.00")) * Decimal("0.15")
+                new_slab_tax += Decimal("60000.00")
+            elif new_taxable_income > Decimal("800000.00"):
+                new_slab_tax += (new_taxable_income - Decimal("800000.00")) * Decimal("0.10")
+                new_slab_tax += Decimal("20000.00")
+            elif new_taxable_income > Decimal("400000.00"):
+                new_slab_tax += (new_taxable_income - Decimal("400000.00")) * Decimal("0.05")
+
+            new_rebate_87a = Decimal("0.00")
+            if new_taxable_income <= Decimal("1200000.00"):
+                new_rebate_87a = min(new_slab_tax, Decimal("60000.00"))
 
         new_tax_after_rebate = max(Decimal("0.00"), new_slab_tax - new_rebate_87a)
         new_cess = _round2(new_tax_after_rebate * Decimal("0.04"))

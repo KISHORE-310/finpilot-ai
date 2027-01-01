@@ -90,6 +90,13 @@ const navGroups: NavGroup[] = [
           <TrendingDown className={`w-4 h-4 ${active ? "text-rose-400" : "text-slate-400"}`} />
         ),
       },
+      {
+        href: "/dashboard/recurring",
+        label: "Recurring",
+        icon: (active) => (
+          <Repeat className={`w-4 h-4 ${active ? "text-purple-400" : "text-slate-400"}`} />
+        ),
+      },
     ],
   },
   {

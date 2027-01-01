@@ -91,10 +91,11 @@ export function AuthPage({ initialMode = "login" }: { initialMode?: "login" | "r
           <form onSubmit={handleSubmit} className="space-y-4">
             {isRegister && (
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                <label htmlFor="auth-name" className="block text-xs font-medium text-slate-300 mb-1.5">
                   Full Legal Name
                 </label>
                 <input
+                  id="auth-name"
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -106,10 +107,11 @@ export function AuthPage({ initialMode = "login" }: { initialMode?: "login" | "r
             )}
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="auth-email" className="block text-xs font-medium text-slate-300 mb-1.5">
                 Email Address
               </label>
               <input
+                id="auth-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -120,16 +122,18 @@ export function AuthPage({ initialMode = "login" }: { initialMode?: "login" | "r
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="auth-password" className="block text-xs font-medium text-slate-300 mb-1.5">
                 Password
               </label>
               <input
+                id="auth-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••••••"
                 required
                 minLength={8}
+                maxLength={72}
                 className="w-full px-4 py-2.5 bg-[#0a0c14] border border-slate-800 rounded-xl text-white placeholder-slate-600 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
               />
               <span className="text-[11px] text-slate-500 mt-1 block">Minimum 8 characters with alphanumeric security</span>

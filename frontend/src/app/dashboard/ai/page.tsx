@@ -76,7 +76,7 @@ function AIAnalystContent() {
     "Compare Old vs New Tax Regime savings for FY 2024-25",
   ];
 
-  const loadHealthAndConversations = useCallback(async () => {
+  const loadHealthAndConversations = useCallback(async (preserveActiveMessages = false) => {
     try {
       const [health, convs, ov] = await Promise.all([
         api.ai.health().catch(() => null),
@@ -87,7 +87,9 @@ function AIAnalystContent() {
       if (ov) setOverview(ov);
       if (convs && convs.length > 0) {
         setConversations(convs);
-        selectConversation(convs[0].id);
+        if (!preserveActiveMessages) {
+          selectConversation(convs[0].id);
+        }
       }
     } catch (err) {
       console.error("Failed to load AI conversations:", err);
@@ -184,7 +186,7 @@ function AIAnalystContent() {
 
       if (!activeConvId && response.conversation_id) {
         setActiveConvId(response.conversation_id);
-        loadHealthAndConversations();
+        loadHealthAndConversations(true);
       }
 
       const assistantMsg = {

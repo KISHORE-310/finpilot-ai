@@ -190,8 +190,8 @@ class ImportService:
         skipped = 0
         failed = 0
         errors: List[ImportErrorDetail] = []
-        seen_hashes_in_batch: Set[str] = set()
-        balance_delta = Decimal("0.00")
+        occurrence_counts: Dict[tuple, int] = {}
+        prepared_rows: List[tuple] = []
 
         for idx, row in enumerate(rows, start=1):
             try:
@@ -283,52 +283,57 @@ class ImportService:
                 desc = row.get(mapping.description or "", "Imported Transaction").strip() or "Imported Transaction"
                 merchant = row.get(mapping.merchant or "", "").strip() or None
 
-                # 4. Duplicate Hash Prevention
+                # 4. Duplicate Hash Prevention (includes tx_type & intra-file occurrence index)
+                occ_key = (account_id, date_val.isoformat(), f"{amount:.2f}", desc.strip().lower(), tx_type.value)
+                occ_idx = occurrence_counts.get(occ_key, 0)
+                occurrence_counts[occ_key] = occ_idx + 1
+
                 import_hash = Transaction.generate_hash(
                     account_id=account_id,
                     tx_date=date_val,
                     amount=amount,
-                    desc=desc
+                    desc=desc,
+                    tx_type=tx_type,
+                    occurrence_idx=occ_idx,
                 )
-
-                if import_hash in seen_hashes_in_batch:
-                    if skip_duplicates:
-                        skipped += 1
-                        continue
-                seen_hashes_in_batch.add(import_hash)
-
-                stmt = select(Transaction).where(
-                    Transaction.user_id == user_id,
-                    Transaction.import_hash == import_hash
-                )
-                existing = (await self.session.execute(stmt)).scalar_one_or_none()
-                if existing:
-                    if skip_duplicates:
-                        skipped += 1
-                        continue
-
-                # 5. Create Transaction
-                tx = Transaction(
-                    user_id=user_id,
-                    account_id=account_id,
-                    amount=amount,
-                    currency=account.currency or "INR",
-                    transaction_type=tx_type,
-                    transaction_date=date_val,
-                    description=desc,
-                    merchant_name=merchant,
-                    import_hash=import_hash,
-                    is_cleared=True
-                )
-                self.session.add(tx)
-                imported += 1
-
-                if tx_type in (TransactionType.INCOME, TransactionType.EXPENSE):
-                    apply_balance_change(account, tx_type, amount)
-
+                prepared_rows.append((date_val, amount, tx_type, desc, merchant, import_hash))
             except Exception as e:
                 failed += 1
                 errors.append(ImportErrorDetail(row_number=idx, reason=str(e), data=row))
+
+        # Batch-query existing hashes in one round-trip (eliminates N+1 per-row queries)
+        existing_hashes: Set[str] = set()
+        if skip_duplicates and prepared_rows:
+            candidate_hashes = [r[5] for r in prepared_rows]
+            existing_stmt = select(Transaction.import_hash).where(
+                Transaction.user_id == user_id,
+                Transaction.import_hash.in_(candidate_hashes),
+            )
+            existing_hashes = {h for h in (await self.session.execute(existing_stmt)).scalars().all() if h}
+
+        for date_val, amount, tx_type, desc, merchant, import_hash in prepared_rows:
+            if skip_duplicates and import_hash in existing_hashes:
+                skipped += 1
+                continue
+            existing_hashes.add(import_hash)
+
+            tx = Transaction(
+                user_id=user_id,
+                account_id=account_id,
+                amount=amount,
+                currency=account.currency or "INR",
+                transaction_type=tx_type,
+                transaction_date=date_val,
+                description=desc,
+                merchant_name=merchant,
+                import_hash=import_hash,
+                is_cleared=True,
+            )
+            self.session.add(tx)
+            imported += 1
+
+            if tx_type in (TransactionType.INCOME, TransactionType.EXPENSE):
+                apply_balance_change(account, tx_type, amount)
 
         await self.session.flush()
 
