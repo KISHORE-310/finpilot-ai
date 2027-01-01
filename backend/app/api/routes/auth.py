@@ -1,9 +1,12 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, status
 from fastapi.security import HTTPAuthorizationCredentials
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import get_current_user, security_scheme
 from app.core.rate_limit import rate_limit_auth
-from app.core.security import revoke_token
+from app.core.security import decode_access_token, revoke_token
+from app.db.models.revoked_token import RevokedToken
 from app.db.models.user import User
 from app.db.session import get_db
 from app.services.auth_service import AuthService
@@ -29,9 +32,25 @@ async def login(login_in: UserLogin, db: AsyncSession = Depends(get_db)):
 async def logout(
     current_user: User = Depends(get_current_user),
     cred: HTTPAuthorizationCredentials = Depends(security_scheme),
+    db: AsyncSession = Depends(get_db),
 ):
     if cred and cred.credentials:
-        revoke_token(cred.credentials)
+        payload = decode_access_token(cred.credentials)
+        jti = payload.get("jti") if payload else None
+        exp = payload.get("exp") if payload else None
+        revoke_token(jti or cred.credentials, exp)
+        if jti:
+            existing = (
+                await db.execute(select(RevokedToken.jti).where(RevokedToken.jti == jti).limit(1))
+            ).scalar_one_or_none()
+            if not existing:
+                exp_dt = (
+                    datetime.fromtimestamp(exp, tz=timezone.utc)
+                    if exp
+                    else datetime.now(timezone.utc)
+                )
+                db.add(RevokedToken(jti=jti, user_id=str(current_user.id), expires_at=exp_dt))
+                await db.flush()
     return MessageResponse(message="Logged out successfully.")
 
 

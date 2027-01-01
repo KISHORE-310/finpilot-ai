@@ -16,8 +16,9 @@ async def test_cash_flow_and_savings_rate_analytics(client: AsyncClient, auth_he
     acc_id = acc_res.json()["id"]
 
     today = date.today()
-    d1 = today - timedelta(days=5)
-    d2 = today - timedelta(days=3)
+    month_start = today.replace(day=1)
+    d1 = max(month_start, today - timedelta(days=5))
+    d2 = max(month_start, today - timedelta(days=3))
 
     # 2. Add income: $5000
     await client.post(

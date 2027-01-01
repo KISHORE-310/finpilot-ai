@@ -135,22 +135,28 @@ async def list_conversations(
     res = await db.execute(stmt)
     convs = list(res.scalars().all())
 
-    items = []
-    for c in convs:
-        # count messages
-        msg_stmt = select(Message).where(Message.conversation_id == c.id)
-        msg_res = await db.execute(msg_stmt)
-        msg_cnt = len(list(msg_res.scalars().all()))
-        items.append(
-            ConversationListItem(
-                id=c.id,
-                title=c.title,
-                created_at=c.created_at,
-                updated_at=c.updated_at,
-                message_count=msg_cnt,
-            )
+    from sqlalchemy import func
+    conv_ids = [c.id for c in convs]
+    counts_map: dict[str, int] = {}
+    if conv_ids:
+        cnt_stmt = (
+            select(Message.conversation_id, func.count(Message.id))
+            .where(Message.conversation_id.in_(conv_ids))
+            .group_by(Message.conversation_id)
         )
-    return items
+        cnt_res = await db.execute(cnt_stmt)
+        counts_map = {cid: int(cnt) for cid, cnt in cnt_res.all()}
+
+    return [
+        ConversationListItem(
+            id=c.id,
+            title=c.title,
+            created_at=c.created_at,
+            updated_at=c.updated_at,
+            message_count=counts_map.get(c.id, 0),
+        )
+        for c in convs
+    ]
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationResponse)

@@ -1,7 +1,11 @@
+import hashlib
 import math
 from decimal import Decimal
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import EntityNotFoundException, ValidationException
+from app.db.models.expense import Expense
+from app.db.models.income import Income
 from app.db.models.transaction import Transaction, TransactionType
 from app.repositories.transaction_repo import TransactionRepository
 from app.repositories.account_repo import AccountRepository
@@ -171,6 +175,7 @@ class TransactionService:
             update_data["transfer_account_id"] = None
 
         updated = await self.tx_repo.update(tx, update_data)
+        await self._sync_linked_source_on_update(updated, user_id)
         await self.session.flush()
         await self.session.refresh(updated)
         return TransactionResponse.model_validate(updated)
@@ -193,6 +198,66 @@ class TransactionService:
                 if dest_acc:
                     apply_balance_change(dest_acc, tx.transaction_type, amt, is_transfer_dest=True, reverse=True)
 
+        await self._sync_linked_source_on_delete(tx, user_id)
         await self.tx_repo.delete(tx)
         await self.session.flush()
         return True
+
+    def _extract_linked_record(self, tx: Transaction) -> tuple[str | None, str | None]:
+        notes = tx.notes or ""
+        for prefix, kind in (
+            ("Auto-synced from Income record ", "income"),
+            ("Backfilled from Income record ", "income"),
+            ("Auto-synced from Expense record ", "expense"),
+            ("Backfilled from Expense record ", "expense"),
+        ):
+            if notes.startswith(prefix):
+                rec_id = notes[len(prefix):].strip()
+                expected_hash = hashlib.sha256(f"{kind}:{rec_id}".encode("utf-8")).hexdigest()
+                if tx.import_hash == expected_hash:
+                    return kind, rec_id
+        return None, None
+
+    async def _sync_linked_source_on_update(self, tx: Transaction, user_id: str) -> None:
+        kind, rec_id = self._extract_linked_record(tx)
+        if not kind or not rec_id:
+            return
+        if kind == "income":
+            rec = (await self.session.execute(
+                select(Income).where(Income.id == rec_id, Income.user_id == user_id)
+            )).scalar_one_or_none()
+            if rec:
+                rec.amount = tx.amount
+                rec.account_id = tx.account_id
+                rec.category_id = tx.category_id
+                rec.date = tx.transaction_date
+                rec.currency = tx.currency
+                rec.description = tx.description
+        elif kind == "expense":
+            rec = (await self.session.execute(
+                select(Expense).where(Expense.id == rec_id, Expense.user_id == user_id)
+            )).scalar_one_or_none()
+            if rec:
+                rec.amount = tx.amount
+                rec.account_id = tx.account_id
+                rec.category_id = tx.category_id
+                rec.date = tx.transaction_date
+                rec.currency = tx.currency
+                rec.name = tx.description
+
+    async def _sync_linked_source_on_delete(self, tx: Transaction, user_id: str) -> None:
+        kind, rec_id = self._extract_linked_record(tx)
+        if not kind or not rec_id:
+            return
+        if kind == "income":
+            rec = (await self.session.execute(
+                select(Income).where(Income.id == rec_id, Income.user_id == user_id)
+            )).scalar_one_or_none()
+            if rec:
+                await self.session.delete(rec)
+        elif kind == "expense":
+            rec = (await self.session.execute(
+                select(Expense).where(Expense.id == rec_id, Expense.user_id == user_id)
+            )).scalar_one_or_none()
+            if rec:
+                await self.session.delete(rec)

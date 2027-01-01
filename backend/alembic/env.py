@@ -20,6 +20,7 @@ from app.db.models import (
     FinancialGoal,
     Budget,
     RecurringTransaction,
+    RevokedToken,
 )
 
 config = context.config

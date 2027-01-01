@@ -13,6 +13,7 @@ from app.db.models.recurring_transaction import RecurringTransaction, Frequency
 from app.db.models.net_worth_snapshot import NetWorthSnapshot
 from app.db.models.financial_alert import FinancialAlert, AlertType, AlertSeverity
 from app.db.models.conversation import Conversation, Message, MessageRole
+from app.db.models.revoked_token import RevokedToken
 
 __all__ = [
     "Base",
@@ -44,4 +45,5 @@ __all__ = [
     "Conversation",
     "Message",
     "MessageRole",
+    "RevokedToken",
 ]

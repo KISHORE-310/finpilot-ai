@@ -38,7 +38,47 @@ class BudgetService:
 
     async def get_budgets(self, user_id: str) -> List[BudgetResponse]:
         budgets = await self.budget_repo.get_by_user(user_id)
-        return [await self._populate_budget_metrics(b, user_id) for b in budgets]
+        if not budgets:
+            return []
+
+        min_start = min(b.start_date for b in budgets)
+        cat_ids = {b.category_id for b in budgets if b.category_id}
+
+        tx_stmt = select(
+            Transaction.category_id,
+            Transaction.transaction_date,
+            Transaction.amount,
+        ).where(
+            Transaction.user_id == user_id,
+            Transaction.transaction_type == TransactionType.EXPENSE,
+            Transaction.transaction_date >= min_start,
+            Transaction.category_id.in_(cat_ids) if cat_ids else Transaction.category_id.is_(None),
+        )
+        tx_rows = (await self.session.execute(tx_stmt)).all()
+
+        results: List[BudgetResponse] = []
+        for b in budgets:
+            spent_dec = sum(
+                (
+                    Decimal(str(amt))
+                    for cat_id, tx_date, amt in tx_rows
+                    if cat_id == b.category_id
+                    and tx_date >= b.start_date
+                    and (not b.end_date or tx_date <= b.end_date)
+                ),
+                Decimal("0.00"),
+            )
+            amount_dec = Decimal(str(b.amount))
+            remaining = max(Decimal("0.00"), amount_dec - spent_dec)
+            pct = float(min(Decimal("100.0"), (spent_dec / amount_dec * Decimal("100.0")))) if amount_dec > 0 else 0.0
+
+            resp = BudgetResponse.model_validate(b)
+            resp.spent_amount = spent_dec
+            resp.remaining_amount = remaining
+            resp.percentage_used = round(pct, 1)
+            results.append(resp)
+
+        return results
 
     async def create_budget(self, user_id: str, budget_in: BudgetCreate) -> BudgetResponse:
         await validate_category_ownership(self.session, budget_in.category_id, user_id)

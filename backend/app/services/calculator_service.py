@@ -225,35 +225,37 @@ class CalculatorService:
     @classmethod
     def calculate_fire(cls, req: FIRECalculatorRequest) -> FIRECalculatorResponse:
         years_to_retire = max(0, req.target_retirement_age - req.current_age)
-        inflation_rate = req.expected_inflation_pct / Decimal("100.00")
-        pre_return_rate = req.pre_retirement_return_pct / Decimal("100.00")
-        swr_rate = req.safe_withdrawal_rate_pct / Decimal("100.00")
+        inflation_rate = req.expected_inflation_pct / Decimal("100")
+        pre_return_rate = req.pre_retirement_return_pct / Decimal("100")
+        swr_rate = req.safe_withdrawal_rate_pct / Decimal("100")
 
-        inflation_multiplier = Decimal(str((1 + float(inflation_rate)) ** years_to_retire))
+        inflation_multiplier = (Decimal("1") + inflation_rate) ** years_to_retire
         future_annual_expenses = _round2(req.current_annual_expenses * inflation_multiplier)
 
         standard_fire_target = _round2(future_annual_expenses / swr_rate)
         lean_fire_target = _round2(standard_fire_target * Decimal("0.75"))
         fat_fire_target = _round2(standard_fire_target * Decimal("1.50"))
 
-        growth_multiplier = Decimal(str((1 + float(pre_return_rate)) ** years_to_retire)) if years_to_retire > 0 else Decimal("1.00")
+        growth_multiplier = (Decimal("1") + pre_return_rate) ** years_to_retire if years_to_retire > 0 else Decimal("1")
         coast_fire_target = _round2(standard_fire_target / growth_multiplier)
 
         current_corpus = req.current_invested_net_worth
         monthly_sip = req.monthly_sip_contribution
-        step_up_rate = req.annual_sip_step_up_pct / Decimal("100.00")
+        step_up_rate = req.annual_sip_step_up_pct / Decimal("100")
 
         trajectory: List[YearlyGrowthRow] = []
         achieved_age: Optional[int] = None
 
         for y in range(1, years_to_retire + 16):
             age = req.current_age + y
-            annual_inv = monthly_sip * Decimal("12.00")
+            annual_inv = monthly_sip * Decimal("12")
 
-            current_corpus = (current_corpus * (1 + pre_return_rate)) + (annual_inv * (1 + pre_return_rate / Decimal("2.00")))
+            current_corpus = (current_corpus * (Decimal("1") + pre_return_rate)) + (
+                annual_inv * (Decimal("1") + pre_return_rate / Decimal("2"))
+            )
             current_corpus = _round2(current_corpus)
 
-            inflated_exp = _round2(req.current_annual_expenses * Decimal(str((1 + float(inflation_rate)) ** y)))
+            inflated_exp = _round2(req.current_annual_expenses * ((Decimal("1") + inflation_rate) ** y))
             fire_target_this_year = _round2(inflated_exp / swr_rate)
             fire_met = current_corpus >= fire_target_this_year
 
@@ -270,7 +272,7 @@ class CalculatorService:
                     is_fire_achieved=fire_met
                 ))
 
-            monthly_sip = monthly_sip * (1 + step_up_rate)
+            monthly_sip = monthly_sip * (Decimal("1") + step_up_rate)
 
         projected_corpus_at_target = trajectory[min(len(trajectory) - 1, max(0, years_to_retire - 1))].portfolio_value if (years_to_retire > 0 and len(trajectory) > 0) else req.current_invested_net_worth
         is_on_track = projected_corpus_at_target >= standard_fire_target
@@ -278,12 +280,15 @@ class CalculatorService:
 
         fv_existing = req.current_invested_net_worth * growth_multiplier
         remaining_corpus_needed = max(Decimal("0.00"), standard_fire_target - fv_existing)
-        
+
         if years_to_retire > 0 and remaining_corpus_needed > 0:
-            monthly_r = float(pre_return_rate) / 12.0
+            monthly_r = pre_return_rate / Decimal("12")
             total_months = years_to_retire * 12
-            fv_factor = ((1 + monthly_r) ** total_months - 1) / monthly_r
-            recommended_sip = _round2(Decimal(str(float(remaining_corpus_needed) / fv_factor)))
+            if monthly_r > 0:
+                fv_factor = (((Decimal("1") + monthly_r) ** total_months) - Decimal("1")) / monthly_r
+            else:
+                fv_factor = Decimal(total_months)
+            recommended_sip = _round2(remaining_corpus_needed / fv_factor)
         else:
             recommended_sip = Decimal("0.00")
 
@@ -311,46 +316,44 @@ class CalculatorService:
     @classmethod
     def calculate_loan_prepayment(cls, req: LoanPrepaymentRequest) -> LoanPrepaymentResponse:
         P = req.loan_principal
-        annual_r = float(req.annual_interest_rate_pct) / 100.0
-        monthly_r = annual_r / 12.0
+        annual_r = req.annual_interest_rate_pct / Decimal("100")
+        monthly_r = annual_r / Decimal("12")
         total_months = req.loan_tenure_years * 12
 
         if monthly_r > 0:
-            emi_float = float(P) * (monthly_r * (1 + monthly_r) ** total_months) / ((1 + monthly_r) ** total_months - 1)
+            factor = (Decimal("1") + monthly_r) ** total_months
+            emi_dec = P * (monthly_r * factor) / (factor - Decimal("1"))
         else:
-            emi_float = float(P) / total_months
+            emi_dec = P / Decimal(total_months)
 
-        standard_emi = _round2(Decimal(str(emi_float)))
-        standard_total_payment = _round2(standard_emi * Decimal(str(total_months)))
+        standard_emi = _round2(emi_dec)
+        standard_total_payment = _round2(standard_emi * Decimal(total_months))
         standard_total_interest = _round2(standard_total_payment - P)
 
-        balance = float(P)
+        balance = P
         prepay_months = 0
-        total_interest_paid_prepay = 0.0
-        total_principal_paid_prepay = 0.0
-        extra_monthly = float(req.extra_monthly_payment)
-        extra_lump_annual = float(req.annual_lump_sum_prepayment)
+        total_interest_paid_prepay = Decimal("0")
+        extra_monthly = req.extra_monthly_payment
+        extra_lump_annual = req.annual_lump_sum_prepayment
 
-        while balance > 0.01 and prepay_months < total_months * 2:
+        while balance > Decimal("0.01") and prepay_months < total_months * 2:
             prepay_months += 1
             month_interest = balance * monthly_r
             total_interest_paid_prepay += month_interest
 
-            regular_principal = emi_float - month_interest
+            regular_principal = emi_dec - month_interest
             total_principal_payment = regular_principal + extra_monthly
 
             if prepay_months % 12 == 0 and extra_lump_annual > 0:
                 total_principal_payment += extra_lump_annual
 
             if total_principal_payment >= balance:
-                total_principal_paid_prepay += balance
-                balance = 0.0
+                balance = Decimal("0")
                 break
             else:
                 balance -= total_principal_payment
-                total_principal_paid_prepay += total_principal_payment
 
-        with_prepay_total_interest = _round2(Decimal(str(total_interest_paid_prepay)))
+        with_prepay_total_interest = _round2(total_interest_paid_prepay)
         with_prepay_total_payment = _round2(P + with_prepay_total_interest)
         interest_saved = max(Decimal("0.00"), standard_total_interest - with_prepay_total_interest)
         tenure_reduction_m = max(0, total_months - prepay_months)
