@@ -15,6 +15,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 os.environ["ENVIRONMENT"] = "test"
 os.environ["SECRET_KEY"] = "test-secret-key-at-least-32-chars-long-123456"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
+os.environ.setdefault("LLM_PROVIDER", "mock")
+os.environ.setdefault("EMBEDDING_PROVIDER", "mock")
 
 from app.core.config import settings
 from app.db.base import Base

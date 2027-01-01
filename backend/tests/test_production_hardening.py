@@ -203,6 +203,22 @@ async def test_redis_rate_limiter_sliding_window_and_fallback(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_openai_provider_without_key_returns_503_no_silent_mock(client: AsyncClient, auth_headers: dict, monkeypatch):
+    from app.ai.config import ai_settings
+
+    monkeypatch.setattr(ai_settings, "LLM_PROVIDER", "openai")
+    monkeypatch.setattr(ai_settings, "LLM_API_KEY", None)
+
+    health = await client.get("/api/v1/ai/health")
+    assert health.status_code == 200
+    assert health.json()["mode"] == "offline"
+    assert health.json()["is_mock"] is False
+
+    chat = await client.post("/api/v1/ai/chat", json={"message": "What is my net worth?"}, headers=auth_headers)
+    assert chat.status_code == 503
+
+
+@pytest.mark.asyncio
 async def test_live_openai_smoke(client: AsyncClient, auth_headers: dict):
     import os
     api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY")

@@ -20,7 +20,7 @@ class AISettings(BaseSettings):
 
     # Phase 4: LangGraph multi-agent settings
     MAX_GRAPH_ITERATIONS: int = 5
-    EMBEDDING_PROVIDER: str = "mock"  # openai, mock
+    EMBEDDING_PROVIDER: str = "openai"  # openai, mock
 
     # Phase 4: LangSmith tracing (all optional — app works without these)
     LANGSMITH_TRACING: bool = False

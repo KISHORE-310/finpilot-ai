@@ -303,32 +303,37 @@ class DeterministicMockFinancialLLM(BaseChatModel):
 
 
 def get_chat_model() -> BaseChatModel:
-    """Factory returning configured LLM or DeterministicMockFinancialLLM."""
-    if ai_settings.LLM_PROVIDER == "openai" and ai_settings.LLM_API_KEY:
-        try:
-            from langchain_openai import ChatOpenAI
-            return ChatOpenAI(
-                model=ai_settings.LLM_MODEL,
-                api_key=ai_settings.LLM_API_KEY,
-                temperature=ai_settings.LLM_TEMPERATURE,
-                max_tokens=ai_settings.LLM_MAX_TOKENS,
+    """Factory returning configured live LLM, or DeterministicMockFinancialLLM only when explicitly set to mock."""
+    provider = (ai_settings.LLM_PROVIDER or "openai").lower()
+    if provider == "mock":
+        return DeterministicMockFinancialLLM()
+    if provider == "openai":
+        if not ai_settings.LLM_API_KEY or not ai_settings.LLM_API_KEY.strip():
+            raise RuntimeError(
+                "Live OpenAI provider is configured (LLM_PROVIDER=openai), but LLM_API_KEY is missing."
             )
-        except Exception:
-            return DeterministicMockFinancialLLM()
-    return DeterministicMockFinancialLLM()
+        from langchain_openai import ChatOpenAI
+        return ChatOpenAI(
+            model=ai_settings.LLM_MODEL,
+            api_key=ai_settings.LLM_API_KEY,
+            temperature=ai_settings.LLM_TEMPERATURE,
+            max_tokens=ai_settings.LLM_MAX_TOKENS,
+        )
+    raise RuntimeError(f"Unsupported LLM_PROVIDER '{ai_settings.LLM_PROVIDER}'.")
 
 
 def get_ai_provider_status() -> dict:
     """Safe, transparent operational status check for AI Provider."""
-    if ai_settings.LLM_PROVIDER == "mock":
+    provider = (ai_settings.LLM_PROVIDER or "openai").lower()
+    if provider == "mock":
         return {
             "mode": "mock",
             "provider": "mock",
             "model": "finpilot-deterministic-mock",
             "is_mock": True,
-            "status_label": "Deterministic Mock (Development / Offline)",
+            "status_label": "Deterministic Mock (Test / Offline)",
         }
-    if ai_settings.LLM_PROVIDER == "openai":
+    if provider == "openai":
         if ai_settings.LLM_API_KEY and len(ai_settings.LLM_API_KEY.strip()) > 5:
             return {
                 "mode": "live",
@@ -337,18 +342,17 @@ def get_ai_provider_status() -> dict:
                 "is_mock": False,
                 "status_label": f"Live OpenAI ({ai_settings.LLM_MODEL})",
             }
-        else:
-            return {
-                "mode": "mock",
-                "provider": "mock",
-                "model": "finpilot-deterministic-mock",
-                "is_mock": True,
-                "status_label": "Mock Fallback (No OpenAI API Key)",
-            }
+        return {
+            "mode": "offline",
+            "provider": "openai",
+            "model": ai_settings.LLM_MODEL,
+            "is_mock": False,
+            "status_label": "OpenAI API Key Missing (Unavailable)",
+        }
     return {
         "mode": "offline",
         "provider": ai_settings.LLM_PROVIDER,
         "model": ai_settings.LLM_MODEL,
-        "is_mock": True,
+        "is_mock": False,
         "status_label": f"Offline ({ai_settings.LLM_PROVIDER})",
     }

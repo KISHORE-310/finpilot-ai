@@ -81,34 +81,28 @@ class MockEmbeddingProvider(EmbeddingProvider):
 class OpenAIEmbeddingProvider(EmbeddingProvider):
     """
     OpenAI text-embedding-ada-002 provider.
-    Falls back to MockEmbeddingProvider if API key is unavailable.
+    Never silently substitutes mock vectors when live OpenAI embeddings are configured.
     """
 
     def __init__(self) -> None:
-        self._client = None
-        if ai_settings.LLM_API_KEY:
-            try:
-                from openai import OpenAI
-                self._client = OpenAI(api_key=ai_settings.LLM_API_KEY)
-            except ImportError:
-                pass
+        if not ai_settings.LLM_API_KEY or not ai_settings.LLM_API_KEY.strip():
+            raise RuntimeError(
+                "EMBEDDING_PROVIDER=openai is configured, but LLM_API_KEY is missing."
+            )
+        from openai import OpenAI
+        self._client = OpenAI(api_key=ai_settings.LLM_API_KEY)
 
     def embed_texts(self, texts: List[str]) -> List[List[float]]:
-        if self._client is None:
-            return MockEmbeddingProvider().embed_texts(texts)
-        try:
-            response = self._client.embeddings.create(
-                input=texts,
-                model="text-embedding-ada-002",
-            )
-            return [item.embedding for item in response.data]
-        except Exception:
-            return MockEmbeddingProvider().embed_texts(texts)
+        response = self._client.embeddings.create(
+            input=texts,
+            model="text-embedding-ada-002",
+        )
+        return [item.embedding for item in response.data]
 
 
 def get_embedding_provider() -> EmbeddingProvider:
     """Factory returning configured embedding provider."""
-    provider = ai_settings.EMBEDDING_PROVIDER.lower()
-    if provider == "openai" and ai_settings.LLM_API_KEY:
-        return OpenAIEmbeddingProvider()
-    return MockEmbeddingProvider()
+    provider = (ai_settings.EMBEDDING_PROVIDER or "openai").lower()
+    if provider == "mock":
+        return MockEmbeddingProvider()
+    return OpenAIEmbeddingProvider()

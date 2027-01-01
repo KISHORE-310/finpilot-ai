@@ -8,6 +8,7 @@ import json
 import logging
 from typing import Any, Dict, List, Optional
 
+from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from langchain_core.messages import HumanMessage
 
@@ -36,6 +37,14 @@ class FinancialAnalystService:
 
     async def execute_chat(self, user_id: str, request: ChatRequest) -> ChatResponse:
         provider_status = get_ai_provider_status()
+        if provider_status["mode"] == "offline":
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    f"AI Analyst unavailable: {provider_status['status_label']}. "
+                    "Configure a valid LLM_API_KEY in your environment to enable live AI responses."
+                ),
+            )
 
         # ── 1. Safety Guardrails (always runs before graph) ──────────────────
         is_safe, refusal = SafetyGuardrails.inspect_query(request.message)

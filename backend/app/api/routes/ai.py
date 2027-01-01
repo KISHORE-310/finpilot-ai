@@ -67,8 +67,11 @@ async def get_ai_health():
     from app.ai.rag.vector_store import get_vector_store
 
     status_info = get_ai_provider_status()
-    store = get_vector_store()
-    rag_mode = getattr(store, "storage_type", "in_memory")
+    try:
+        store = get_vector_store()
+        rag_mode = getattr(store, "storage_type", "in_memory")
+    except RuntimeError:
+        rag_mode = "unavailable"
 
     return AIHealthResponse(
         enabled=True,
